@@ -85,7 +85,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, dialogs Dialogs) er
 	return nil
 }
 
-// Zenity uses only question and hidden entry dialogs. No extra buttons, default
+// Zenity provides signing, hidden entry and credential selection dialogs. No extra buttons, default
 // password, caching, fallback, or error text from the library reaches the wire.
 type Zenity struct{}
 

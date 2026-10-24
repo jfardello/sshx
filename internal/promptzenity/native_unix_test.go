@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -103,69 +104,107 @@ func TestZenityNativeOptions(t *testing.T) {
 }
 
 func TestZenityNativeSelection(t *testing.T) {
-	if mode := os.Getenv("SSHX_SELECTION_ADAPTER_TEST"); mode != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		if mode == "context" {
-			cancel()
-		}
-		d := promptprotocol.SelectionDisplay{Label: "same", Target: "alice@host", Backend: "gopass"}
-		index, approved, err := (Zenity{}).Select(ctx, []promptprotocol.SelectionDisplay{d, d})
-		switch mode {
-		case "last":
-			if err != nil || !approved || index != 1 {
-				t.Fatal("duplicate display retargeted", index, err)
-			}
-		case "cancel", "empty":
-			if err != nil || approved || index != -1 {
-				t.Fatal("cancellation accepted", index, err)
-			}
-		default:
-			if err != ErrFailed || approved || index != -1 {
-				t.Fatal("failure escaped", index, err)
-			}
-		}
-		return
-	}
-	for _, mode := range []string{"last", "cancel", "empty", "unknown", "error", "context"} {
-		t.Run(mode, func(t *testing.T) {
-			dir := t.TempDir()
-			marker := filepath.Join(dir, "args")
-			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + marker + "'\n"
-			switch mode {
-			case "last":
-				script += "for item do last=$item; done\nprintf '%s\\n' \"$last\"\n"
-			case "cancel":
-				script += "exit 1\n"
-			case "unknown":
-				script += "printf '1. forged choice\\n'\n"
-			case "error":
-				script += "echo sensitive-error >&2\nexit 2\n"
-			}
-			if err := os.WriteFile(filepath.Join(dir, "zenity"), []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.Command(os.Args[0], "-test.run=^TestZenityNativeSelection$")
-			cmd.Env = append(os.Environ(), "PATH="+dir, "SSHX_SELECTION_ADAPTER_TEST="+mode)
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("adapter %v %s", err, output)
-			}
-			if mode == "context" {
-				return
-			}
-			data, err := os.ReadFile(marker)
-			if err != nil {
-				t.Fatal(err)
-			}
-			args := "\n" + string(data)
-			for _, value := range []string{"--list", "Select once", "Cancel", "1. same | alice@host | gopass | ", "2. same | alice@host | gopass | "} {
-				if !strings.Contains(args, "\n"+value+"\n") {
-					t.Fatal("missing list option", value)
+	for _, tool := range []string{"zenity", "qarma", "matedialog"} {
+		for _, mode := range []string{"last", "long", "cancel", "empty", "unknown", "error", "context", "multiple", "overflow", "leading-zero", "timeout"} {
+			t.Run(tool+"/"+mode, func(t *testing.T) {
+				dir := t.TempDir()
+				marker := filepath.Join(dir, "args")
+				script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + marker + "'\n"
+				switch mode {
+				case "last", "long":
+					script += "printf '2\\n'\n"
+				case "cancel":
+					script += "exit 1\n"
+				case "unknown":
+					script += "printf '3\\n'\n"
+				case "error":
+					script += "echo sensitive-error >&2\nexit 2\n"
+				case "multiple":
+					script += "printf '1\\n2\\n'\n"
+				case "overflow":
+					script += "printf '%0100d' 0\n"
+				case "leading-zero":
+					script += "printf '02\\n'\n"
+				case "timeout":
+					script += "exec /bin/sleep 5\n"
 				}
-			}
-			if strings.Contains(args, "--multiple") {
-				t.Fatal("multiple choice enabled")
-			}
-		})
+				if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0700); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", dir)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				if mode == "context" {
+					cancel()
+				}
+				if mode == "timeout" {
+					ctx, cancel = context.WithTimeout(ctx, 50*time.Millisecond)
+					defer cancel()
+				}
+				d := promptprotocol.SelectionDisplay{Label: `--column=Injected | \u003cb\u003e\n`, Target: "alice@host", Backend: "gopass"}
+				if mode == "long" {
+					d.Label = strings.Repeat("x", promptprotocol.MaxSelectionFieldBytes)
+				}
+				index, approved, err := (Zenity{}).Select(ctx, []promptprotocol.SelectionDisplay{d, d})
+				switch mode {
+				case "last", "long":
+					if err != nil || !approved || index != 1 {
+						t.Fatal("duplicate row retargeted", index, err)
+					}
+				case "cancel", "empty":
+					if err != nil || approved || index != -1 {
+						t.Fatal("cancellation accepted", index, err)
+					}
+				default:
+					if err != ErrFailed || approved || index != -1 {
+						t.Fatal("failure escaped", index, err)
+					}
+				}
+				if mode == "context" {
+					if _, err := os.Stat(marker); !os.IsNotExist(err) {
+						t.Fatal("canceled dialog launched")
+					}
+					return
+				}
+				data, err := os.ReadFile(marker)
+				if err != nil {
+					t.Fatal(err)
+				}
+				args := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+				end := -1
+				for i, arg := range args {
+					if arg == "--" {
+						end = i
+						break
+					}
+				}
+				if end < 0 {
+					t.Fatal("missing option boundary")
+				}
+				want := []string{"1", d.Label, d.Target, d.Backend, "", "2", d.Label, d.Target, d.Backend, ""}
+				if !reflect.DeepEqual(args[end+1:], want) {
+					t.Fatalf("cells joined or altered: %q", args[end+1:])
+				}
+				options := "\n" + strings.Join(args[:end], "\n") + "\n"
+				for _, opt := range []string{"--list", "--column=Credential", "--column=SSH target", "--column=Backend", "--column=Collection", "--hide-column=1", "--print-column=1", "--ok-label=Select once", "--cancel-label=Cancel"} {
+					if !strings.Contains(options, "\n"+opt+"\n") {
+						t.Fatal("missing table option", opt)
+					}
+				}
+				if strings.Contains(options, "--multiple") || strings.Contains(options, "--hide-header") {
+					t.Fatal("invalid selection table mode")
+				}
+			})
+		}
+	}
+}
+
+func TestZenityNativeSelectionUnavailable(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	d := promptprotocol.SelectionDisplay{Label: "host", Target: "host", Backend: "gopass"}
+	for _, rows := range [][]promptprotocol.SelectionDisplay{nil, {d}} {
+		if index, approved, err := (Zenity{}).Select(context.Background(), rows); err != ErrFailed || approved || index != -1 {
+			t.Fatal("missing dialog accepted", err)
+		}
 	}
 }

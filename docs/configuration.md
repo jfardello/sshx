@@ -162,9 +162,12 @@ sshx ssh alice@server.example --ui none --prompt-helper ""
 Explicit `none` and an empty helper override file settings. With `shell`, omitting
 the query browses the configured provider scope, including when only one entry is
 available. See [terminal selection](password-authentication.md#choose-a-stored-credential).
-The desktop helper setting and mode are recognized, but desktop selection's SSH
-handoff remains unavailable; requests needing that choice fail without reading
-a password or falling back to a terminal picker.
+For desktop selection, set `ssh.ui` to `desktop` and configure the absolute path
+of the installed version-2 helper with `ssh.prompt-helper`. These settings are
+independent of `agent.prompt-helper`. Desktop SSH requires a controlling terminal;
+helper failures stop before password retrieval and never fall back to the terminal
+picker. See [desktop selection](password-authentication.md#choose-a-stored-credential)
+for usage and [helper installation](agent/confirmation.md#enable-and-run) for platform requirements.
 
 ## Agent defaults
 

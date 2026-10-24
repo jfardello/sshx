@@ -25,12 +25,14 @@ string is replaced by a CLI occurrence; repeated CLI occurrences concatenate.
 A credential named after a subcommand can be selected through explicit `ssh`,
 for example `sshx ssh agent`.
 
-SSH requires a credential query with `none`; `shell` can browse the selected
+SSH requires a credential query with `none`; `shell` and `desktop` can browse the selected
 scope without one. With a query, one match connects directly and multiple matches
 prompt. Without one, the picker prompts even for a single entry. sshx options
 must precede the remote command; its remaining tokens are passed through.
-Desktop mode/settings are recognized, but a required desktop choice currently
-fails before password retrieval. See [selection](../password-authentication.md#choose-a-stored-credential).
+Desktop mode requires a controlling terminal and an explicitly configured
+version-2 helper when a choice is needed. Cancellation returns 130; invalid or
+unavailable UI returns 1 without password retrieval. Successful connections
+preserve SSH's exit status. See [selection](../password-authentication.md#choose-a-stored-credential).
 
 ## Persistent configuration
 

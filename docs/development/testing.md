@@ -51,6 +51,15 @@ requests remain rejected even though the executable also accepts larger
 version-2 selection requests. The selection caller never receives provider
 references or retrieves secrets.
 
+CLI integration tests retain exact references with duplicate display metadata,
+mutate provider-owned metadata during selection, and verify that deleted entries
+fail without another search. They check terminal preflight before discovery or
+password reads, invalid targets, cancellation status 130, UI failure status 1,
+child SSH status preservation, and picker context cleanup before session startup.
+Real private-pipe helpers exercise valid and foreign tokens. Session subprocesses
+bind a controlling terminal while redirecting stdin/stdout and verify that picker
+traffic never enters the SSH streams; missing-terminal sessions fail before reads.
+
 The Linux native smoke fixture requires Xvfb, Zenity, libX11, libXtst and Python 3.
 It creates an isolated display and uses only a synthetic passphrase:
 
@@ -63,10 +72,13 @@ rm -rf "$prompt_dir"
 
 The fixture checks Enter defaults to rejection, explicit approval, passphrase
 entry/base64, empty-input denial, selection cancellation and duplicate-label
-selection of the second original token, and dialog removal after SIGTERM, SIGKILL and
+selection of the second original token, a table viewport with scrolling to the
+256th original row, and dialog removal after SIGTERM, SIGKILL and
 the local 30-second deadline. `SSHX_ZENITY_SMOKE_SCREENSHOT=/tmp/sshx-masked.png` optionally
-captures the synthetic masked entry for visual inspection; ImageMagick's `import`
-is then required. Real macOS dialogs and other Unix dialog programs need separate
+captures the synthetic masked entry for visual inspection;
+`SSHX_ZENITY_SMOKE_TABLE_SCREENSHOT=/tmp/sshx-table.png` captures the selection
+table for inspecting headers and cell layout. ImageMagick's `import` is required
+for either artifact. Real macOS dialogs and other Unix dialog programs need separate
 desktop smoke checks; cross-compilation alone does not validate their UI behavior.
 
 The dialog dependency is pinned to
@@ -78,10 +90,16 @@ commit `608cae244677a9a0f77097c3d07eea492475a76c`). The source review covers
 default to cancellation; entry uses hidden text. macOS entry uses hiddenAnswer,
 and button defaults are supplied through the library. No shell interpolation is
 used. The helper escapes identity text before either platform receives it.
-Selection uses the library's single-item list operation and checks its exact
-returned row, including a unique ordinal; native display text cannot retarget a
-credential. The Linux list does not disable markup itself, so canonical escaped
-display fields are required. Native lists are not assumed to honor DefaultCancel;
+Unix selection uses a local native table adapter because the pinned library
+exposes only a single display column. The adapter retains the library's
+Qarma/Zenity/Matedialog lookup order, passes cells as separate arguments after
+an option boundary, and validates the returned hidden row identifier against
+the original rows. Output is bounded to 64 bytes; errors never trigger a second
+dialog. Fake executables test all three names, separate cells, duplicate rows,
+option-like display text, invalid identifiers, overflow, cancellation and timeouts.
+macOS selection keeps the library's native single-item list and verifies the
+exact ordinal-prefixed row. Canonical escaped display fields remain required;
+native display text cannot retarget a credential. Native lists are not assumed to honor DefaultCancel;
 explicit cancellation and empty results deny without a token.
 The library uses `exec.CommandContext`/`Output`, which kills only its immediate
 child and retains output/string copies. The helper's supervised process group,

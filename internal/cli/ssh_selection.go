@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jfardello/sshx/internal/desktopselect"
 	"github.com/jfardello/sshx/internal/promptprotocol"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -28,7 +29,42 @@ func (*sshSelectionCanceled) Code() int     { return 130 }
 
 func chooseSSHCredential(opts commandOptions, candidates []credentialRef, deps dependencies) (int, error) {
 	if opts.ui == "desktop" {
-		return -1, errors.New("desktop selection is not integrated with SSH yet; use --ui shell")
+		displays := make([]promptprotocol.SelectionDisplay, len(candidates))
+		for i, ref := range candidates {
+			label, collection := ref.Label, ref.Collection
+			if ref.Backend == credentialBackendGopass {
+				if label == "" {
+					label = path.Base(ref.ID)
+				}
+				label, collection = path.Base(label), ""
+			}
+			if label == "" {
+				label = ref.Target
+			}
+			displays[i] = promptprotocol.SelectionDisplay{Label: label, Target: ref.Target, Backend: string(ref.Backend), Collection: collection}
+		}
+		pick := deps.selectDesktop
+		if pick == nil {
+			pick = desktopselect.Select
+		}
+		ctx, stop := signal.NotifyContext(dependencyContext(deps), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTSTP)
+		defer stop()
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		index, err := pick(ctx, opts.promptHelper, displays)
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		if errors.Is(err, desktopselect.ErrCanceled) || errors.Is(err, context.Canceled) {
+			return -1, &sshSelectionCanceled{}
+		}
+		if err != nil {
+			return -1, err
+		}
+		if index < 0 || index >= len(candidates) {
+			return -1, desktopselect.ErrFailed
+		}
+		return index, nil
 	}
 	pick := deps.selectShell
 	if pick == nil {
@@ -86,6 +122,19 @@ func selectionMenu(candidates []credentialRef) (string, error) {
 		return "", promptprotocol.ErrNarrow
 	}
 	return menu.String(), nil
+}
+
+// Check and close a dedicated descriptor; redirected stdin is never inspected.
+func requireSSHTerminal() error {
+	fd, err := unix.Open("/dev/tty", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return errors.New("desktop password SSH requires a controlling terminal")
+	}
+	defer unix.Close(fd)
+	if !term.IsTerminal(fd) {
+		return errors.New("desktop password SSH requires a controlling terminal")
+	}
+	return nil
 }
 
 func selectTerminalCredential(ctx context.Context, candidates []credentialRef) (int, error) {

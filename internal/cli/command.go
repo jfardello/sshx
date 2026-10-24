@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"runtime"
 	"strings"
 
 	"github.com/jfardello/sshx/internal/credential"
+	"github.com/jfardello/sshx/internal/promptprotocol"
 	"github.com/spf13/cobra"
 )
 
@@ -40,6 +42,8 @@ type dependencies struct {
 	openKeyStore           func(context.Context, credential.Backend) (credential.KeyStore, error)
 	registrationPassphrase func(context.Context) ([]byte, error)
 	selectShell            func(context.Context, []credentialRef) (int, error)
+	selectDesktop          func(context.Context, string, []promptprotocol.SelectionDisplay) (int, error)
+	checkSSHTerminal       func() error
 }
 
 func newRootCommand() *cobra.Command {
@@ -165,6 +169,16 @@ func executeSSH(args []string, deps dependencies) (returnErr error) {
 		return fmt.Errorf("usage: sshx [ssh] [target|credential] [--ui none|shell|desktop] [sshx options] [remote_command]: %w", err)
 	}
 
+	if opts.ui == "desktop" {
+		check := deps.checkSSHTerminal
+		if check == nil {
+			check = requireSSHTerminal
+		}
+		if err := check(); err != nil {
+			return err
+		}
+	}
+
 	selection, err := selectCredentialStore(
 		opts.credentialBackend,
 		dependencyGOOS(deps),
@@ -183,6 +197,10 @@ func executeSSH(args []string, deps dependencies) (returnErr error) {
 
 	credential, selected, err := resolveCredential(opts, selection, deps)
 	if err != nil || !selected {
+		return err
+	}
+
+	if err := dependencyContext(deps).Err(); err != nil {
 		return err
 	}
 
@@ -307,8 +325,13 @@ func resolveCredential(opts commandOptions, selection selectedCredentialStore, d
 		return credentialRef{}, false, fmt.Errorf("could not retrieve credentials: %w", err)
 	}
 
+	// Keep the provider's references private and stable while a picker is open.
+	credentials = append([]credentialRef(nil), credentials...)
+	for i := range credentials {
+		credentials[i].Attributes = maps.Clone(credentials[i].Attributes)
+	}
+
 	if opts.target == "" && (opts.ui == "shell" || opts.ui == "desktop") {
-		credentials = append([]credentialRef(nil), credentials...)
 		for i := range credentials {
 			credentials[i].Target, err = credentialTarget(credentials[i], "")
 			if err != nil {

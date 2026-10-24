@@ -18,12 +18,10 @@ entry alongside the existing version-1 Tk helper; see
 [version-2 credential-selection protocol](../reference/credential-selection.md)
 and list dialog are implemented. Password SSH and its shorthand also provide an
 opt-in numbered [terminal picker](../password-authentication.md#choose-a-stored-credential)
-with separate SSH UI/helper settings; desktop handoff remains planned.
-
-- Connect desktop selection to exact-reference password SSH, preserving terminal
-  requirements, cancellation, redirected input and SSH exit status.
-- Keep helpers explicitly configured, requests bounded, and failures default-deny.
-  Desktop selection uses a separate protocol and still needs a terminal for SSH.
+with separate SSH UI/helper settings. Desktop selection connects through the same
+PTY runner using the selected original credential reference. It preserves terminal
+requirements, cancellation, redirected input and SSH exit status. Helpers remain
+explicitly configured, requests are bounded, and failures stop before connection.
 
 ## Native Windows support
 

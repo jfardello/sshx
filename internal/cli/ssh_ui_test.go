@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jfardello/sshx/internal/config"
+	"github.com/jfardello/sshx/internal/promptprotocol"
 )
 
 func TestSSHUIParser(t *testing.T) {
@@ -84,7 +85,6 @@ func TestSSHUIResolutionAndDispatch(t *testing.T) {
 			{"empty-scope", []string{"--ui=shell"}, nil, false, "", false, true},
 			{"cancellation", []string{"--ui=shell"}, gopassCredentialRefs("a/alice@host"), true, "", true, true},
 			{"default-ambiguous", []string{"host"}, gopassCredentialRefs("a/alice@host", "b/alice@host"), false, "", false, false},
-			{"desktop-deferred", []string{"--ui=desktop"}, gopassCredentialRefs("a/alice@host"), false, "", false, true},
 		} {
 			t.Run(tc.name+map[bool]string{true: "/ssh", false: "/root"}[explicit], func(t *testing.T) {
 				store := &recordingStore{entries: tc.entries}
@@ -134,17 +134,26 @@ func TestSSHUIResolutionAndDispatch(t *testing.T) {
 }
 
 func TestSSHUIRejectsInvalidTargetBeforePrompt(t *testing.T) {
-	store := &recordingStore{entries: []credentialRef{{Backend: credentialBackendSecretService, ID: "private-path", Label: "invalid", Attributes: map[string]string{"sshx.target": "-unsafe"}}}}
-	deps := dependencies{goos: "linux", secretServiceStore: func(context.Context) (credentialStore, error) { return store, nil },
-		selectShell: func(context.Context, []credentialRef) (int, error) {
-			t.Fatal("invalid metadata reached picker")
-			return 0, nil
-		}}
-	if err := executeSSH([]string{"--ui=shell"}, deps); err == nil || !strings.Contains(err.Error(), "target") {
-		t.Fatal("invalid target accepted", err)
-	}
-	if store.secretCalls != 0 {
-		t.Fatal("invalid target read secret")
+	for _, ui := range []string{"shell", "desktop"} {
+		t.Run(ui, func(t *testing.T) {
+			store := &recordingStore{entries: []credentialRef{{Backend: credentialBackendSecretService, ID: "private-path", Label: "invalid", Attributes: map[string]string{"sshx.target": "-unsafe"}}}}
+			deps := dependencies{goos: "linux", secretServiceStore: func(context.Context) (credentialStore, error) { return store, nil },
+				checkSSHTerminal: func() error { return nil },
+				selectDesktop: func(context.Context, string, []promptprotocol.SelectionDisplay) (int, error) {
+					t.Fatal("invalid metadata reached desktop picker")
+					return 0, nil
+				},
+				selectShell: func(context.Context, []credentialRef) (int, error) {
+					t.Fatal("invalid metadata reached picker")
+					return 0, nil
+				}}
+			if err := executeSSH([]string{"--ui=" + ui}, deps); err == nil || !strings.Contains(err.Error(), "target") {
+				t.Fatal("invalid target accepted", err)
+			}
+			if store.secretCalls != 0 {
+				t.Fatal("invalid target read secret")
+			}
+		})
 	}
 }
 

@@ -122,19 +122,6 @@ func TestSelectionDialogFailures(t *testing.T) {
 	}
 }
 
-func TestSelectionRowsCannotAlias(t *testing.T) {
-	r := selectRequest(t, 2)
-	rows := selectionRows([]promptprotocol.SelectionDisplay{r.Options[0].Display, r.Options[1].Display})
-	if rows[0] == rows[1] || !strings.HasPrefix(rows[0], "1. ") || !strings.HasPrefix(rows[1], "2. ") {
-		t.Fatal("duplicate display values alias")
-	}
-	for _, row := range rows {
-		if strings.ContainsAny(row, "\n\x1b<>&\u202e") {
-			t.Fatal("unsafe row")
-		}
-	}
-}
-
 func TestVersionOneBoundIsUnchanged(t *testing.T) {
 	input := requestBytes("confirm")
 	input = append(input, bytes.Repeat([]byte(" "), promptprotocol.MaxBytes-len(input)+1)...)

@@ -119,18 +119,19 @@ def main():
                 x.XFlush(display)
                 time.sleep(.02)
 
-            def launch(operation):
+            def launch(operation, count=2):
                 request = dict(version=1, request_id="a" * 64, operation=operation,
                                key_fingerprint="SHA256:" + base64.b64encode(bytes(32)).decode().rstrip("="),
                                data_digest="b" * 64, algorithm="ssh-ed25519",
                                destination={"status": "unknown"})
                 if operation == "select-credential":
-                    # Deliberately identical metadata: only ordinal rows/tokens
+                    # Deliberately identical metadata: only hidden row IDs/tokens
                     # distinguish the choices, never a lookup by label/target.
                     request = dict(version=2, request_id="a" * 64, operation=operation,
-                                   options=[dict(token=token * 64, display=dict(
-                                       label="same label", target="alice@host",
-                                       backend="gopass", collection="")) for token in ("b", "c")])
+                                   options=[dict(token=(token * 64 if count == 2 else f"{i+1:064x}"), display=dict(
+                                       label="same label" if count == 2 else f"Entry {i+1:03d}", target="alice@host",
+                                       backend="gopass", collection="")) for i, token in enumerate(
+                                           ("b", "c") if count == 2 else [""] * count)])
                 process = subprocess.Popen([executable], env=env, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 process.stdin.write(json.dumps(request).encode())
@@ -201,6 +202,13 @@ def main():
             print("PASS: selection cancellation has no token")
 
             process = launch("select-credential")
+            attributes = Attributes()
+            assert x.XGetWindowAttributes(display, windows()[0], C.byref(attributes))
+            assert attributes.width >= 900 and attributes.height >= 400, "table viewport too small"
+            # Optional artifact for inspecting visible headers and separate cells.
+            if os.environ.get("SSHX_ZENITY_SMOKE_TABLE_SCREENSHOT"):
+                subprocess.run(["import", "-display", display_name, "-window", "root",
+                                os.environ["SSHX_ZENITY_SMOKE_TABLE_SCREENSHOT"]], check=True)
             key("Home")
             key("Down")
             key("Return")
@@ -208,6 +216,14 @@ def main():
             assert response["approved"] and response["token"] == "c" * 64
             wait_closed()
             print("PASS: duplicate labels return the second original token")
+
+            process = launch("select-credential", count=256)
+            key("End")
+            key("Return")
+            response = finish(process, version=2)
+            assert response["approved"] and response["token"] == f"{256:064x}"
+            wait_closed()
+            print("PASS: table scrolls to the last original row")
 
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 process = launch("select-credential")

@@ -95,10 +95,22 @@ listing behavior. [SSH defaults](configuration.md#ssh-selection-defaults) can
 enable the picker; a CLI `--ui none` explicitly disables a configured mode.
 SCP and `credentials list` retain their existing behavior.
 
-`desktop` is a recognized mode, and `--prompt-helper` configures an independent
-SSH helper path. Desktop selection is not yet connected to SSH: an invocation
-that needs a desktop choice fails before reading a password or starting SSH.
-The [desktop protocol](reference/credential-selection.md) documents the helper.
+Desktop selection uses the optional [Zenity helper](agent/confirmation.md#enable-and-run)
+and an independent SSH helper setting:
+
+```sh
+sshx ssh --ui desktop --prompt-helper "$HOME/.local/bin/sshx-prompt-zenity"
+sshx ssh production --ui desktop --prompt-helper "$HOME/.local/bin/sshx-prompt-zenity"
+```
+
+A controlling terminal is still required for SSH, even when stdin/stdout are
+redirected or one queried credential connects directly. This is checked before
+password retrieval. The desktop picker has a 30-second deadline that ends before
+SSH starts. Only the selected original reference is read; deleted entries fail
+without replacement lookup. Cancellation returns 130, unavailable or invalid UI
+returns 1, and a connected session preserves SSH's exit status. No shell picker
+fallback occurs. The [desktop protocol](reference/credential-selection.md)
+describes metadata privacy and response validation.
 
 Place sshx options before the remote command. After its first word, tokens such
 as `--ui` and `--prompt-helper` belong to the remote command. Use `-x` or

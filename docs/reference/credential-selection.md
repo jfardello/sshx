@@ -6,11 +6,18 @@ continue to use [version 1](agent-protocol.md#prompt-helper-protocol), with thei
 existing limits. The Tk helper supports version 1 only; a selection caller must
 reject its nonzero exit or incompatible response without retry or fallback.
 
-The protocol, helper dialog and internal caller are implemented. Password SSH
-now exposes [UI options and settings](../configuration.md#ssh-selection-defaults)
-and a terminal picker. Desktop selection's SSH handoff remains pending: a request
-that needs a desktop choice fails before password retrieval. SCP and credential
-listing retain their existing behavior.
+Password SSH and its root shorthand expose opt-in shell and desktop selection
+through [UI options and settings](../configuration.md#ssh-selection-defaults).
+The parent validates targets and retains private copies of the original
+references before selection. Only a successful choice permits reading the selected
+secret and starting the existing SSH PTY runner. Deleted references fail without
+replacement lookup. SCP and credential listing retain their existing behavior.
+
+Desktop SSH requires a controlling terminal before password retrieval, including
+when a query resolves directly. The helper uses private pipes and never reads
+session stdin. Its deadline and signal handlers end before SSH startup. User
+cancellation returns 130; invalid/unavailable UI returns 1. A connected SSH session
+preserves its child status. See [usage](../password-authentication.md#choose-a-stored-credential).
 
 ## Request
 
@@ -73,10 +80,14 @@ therefore remain visibly represented. Ordinary JSON encoding then escapes those
 backslashes for transport. The helper validates this representation and displays
 it without unescaping it into controls or markup.
 
-The Zenity list prefixes each complete row with a unique ordinal. Identical
-labels, targets and collection names remain distinct rows and resolve to their
-own original tokens. It permits one choice, never multiple selections. Closing
-or canceling the dialog denies; an empty native selection also denies.
+On Linux and other supported Unix systems, the graphical picker shows separate
+Credential, SSH target, Backend and Collection columns with visible headers.
+A hidden row identifier maps the selected row to its original option, including
+after sorting. Identical labels, targets and collection names remain distinct
+rows and resolve to their own original tokens. macOS retains its native list
+with unique ordinal prefixes. The picker permits one choice, never multiple
+selections. Closing or canceling the dialog denies; an empty native selection
+also denies.
 
 ## Response and validation
 

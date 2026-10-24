@@ -23,8 +23,12 @@ and native agent work to internal packages.
 
 ## Password path
 
-CLI options are merged with YAML defaults before credential access. The selected
-provider resolves one credential and returns its password. SSH/SCP starts in a
+CLI options are merged with YAML defaults before credential access. SSH selection
+retains private copies of validated candidate references. A desktop helper receives
+only display metadata and per-request tokens; its validated choice identifies an
+original reference without another lookup. Terminal preflight precedes desktop
+discovery, and the picker context ends before the selected password is read.
+The selected provider returns only that credential's password. SSH/SCP starts in a
 new session with a PTY as controlling terminal. The wrapper detects the password
 prompt, writes the password and continues stream forwarding, resize propagation
 and terminal restoration.
