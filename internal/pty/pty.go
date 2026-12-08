@@ -264,6 +264,12 @@ func copyOutputAndAnswer(ptyOutput io.Reader, stdout io.Writer, ptyInput io.Writ
 			}
 		}
 		if err != nil {
+			// Darwin PTYs report EOF when the last slave closes. It is normal
+			// stream completion; the child's wait status still determines success.
+			// Normalize only the read result, never errors from either writer.
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
 			return err
 		}
 	}

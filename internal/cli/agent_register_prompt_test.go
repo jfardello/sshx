@@ -333,6 +333,35 @@ func TestRegistrationPassphrasePreCancelledAndInvalidFD(t *testing.T) {
 	}
 }
 
+// Exercise the readiness mechanism used for /dev/tty on Darwin even when this
+// suite runs on Linux. Controlling-terminal subprocess tests cover the actual
+// Darwin device, cancellation, flushing and restoration on native Mac runs.
+func TestRegistrationTTYSelect(t *testing.T) {
+	master, _, fd := registrationPTY(t)
+	if ready, err := registrationTTYSelect(fd, unix.POLLIN, time.Millisecond); err != nil || ready {
+		t.Fatalf("empty terminal unexpectedly readable: %v %v", ready, err)
+	}
+	if ready, err := registrationTTYSelect(fd, unix.POLLOUT, time.Second); err != nil || !ready {
+		t.Fatalf("terminal not writable: %v %v", ready, err)
+	}
+	if _, err := master.Write([]byte("ready\n")); err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := registrationTTYSelect(fd, unix.POLLIN, time.Second); err != nil || !ready {
+		t.Fatalf("terminal input was not observed: %v %v", ready, err)
+	}
+	for _, invalid := range []int{-1, unix.FD_SETSIZE} {
+		if _, err := registrationTTYSelect(invalid, unix.POLLIN, 0); !errors.Is(err, unix.EINVAL) {
+			t.Fatalf("invalid descriptor %d accepted: %v", invalid, err)
+		}
+	}
+	for _, events := range []int16{0, unix.POLLPRI} {
+		if _, err := registrationTTYSelect(fd, events, 0); !errors.Is(err, unix.EINVAL) {
+			t.Fatalf("unsupported events %d accepted: %v", events, err)
+		}
+	}
+}
+
 func TestRegistrationPassphraseSubprocess(t *testing.T) {
 	mode := os.Getenv("SSHX_TEST_REGISTRATION_PROMPT")
 	if mode == "" {

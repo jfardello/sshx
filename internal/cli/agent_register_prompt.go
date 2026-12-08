@@ -76,7 +76,8 @@ func readTerminalLineFD(ctx context.Context, fd int, prompt string, limit int, n
 		// and terminal signal processing are restored.
 		for {
 			if runtime.GOOS == "darwin" {
-				err = unix.IoctlSetInt(fd, flush, 1) // Darwin FREAD
+				// TIOCFLUSH takes an int pointer, unlike Linux's TCFLSH value.
+				err = unix.IoctlSetPointerInt(fd, flush, 1) // Darwin FREAD
 			} else {
 				_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(flush), uintptr(unix.TCIFLUSH))
 				err = nil
@@ -216,8 +217,19 @@ func registrationTTYPoll(ctx context.Context, fd int, events int16) error {
 				wait = max(remaining, 0)
 			}
 		}
-		poll := []unix.PollFd{{Fd: int32(fd), Events: events}}
-		_, err := unix.Poll(poll, int((wait+time.Millisecond-1)/time.Millisecond))
+		var ready bool
+		var disconnected bool
+		var err error
+		if runtime.GOOS == "darwin" {
+			// Darwin poll(2) does not support /dev/tty. select(2) does;
+			// retain bounded waits so cancellation never leaves a reader behind.
+			ready, err = registrationTTYSelect(fd, events, wait)
+		} else {
+			poll := []unix.PollFd{{Fd: int32(fd), Events: events}}
+			_, err = unix.Poll(poll, int((wait+time.Millisecond-1)/time.Millisecond))
+			disconnected = poll[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0
+			ready = poll[0].Revents&events != 0
+		}
 		if errors.Is(err, unix.EINTR) {
 			continue
 		}
@@ -227,13 +239,32 @@ func registrationTTYPoll(ctx context.Context, fd int, events int16) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if poll[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
+		if disconnected {
 			return errRegistrationPassphrase
 		}
-		if poll[0].Revents&events != 0 {
+		if ready {
 			return nil
 		}
 	}
+}
+
+func registrationTTYSelect(fd int, events int16, wait time.Duration) (bool, error) {
+	if fd < 0 || fd >= unix.FD_SETSIZE || events == 0 || events & ^int16(unix.POLLIN|unix.POLLOUT) != 0 {
+		return false, unix.EINVAL
+	}
+	var read, write unix.FdSet
+	var reads, writes *unix.FdSet
+	if events&unix.POLLIN != 0 {
+		read.Set(fd)
+		reads = &read
+	}
+	if events&unix.POLLOUT != 0 {
+		write.Set(fd)
+		writes = &write
+	}
+	timeout := unix.NsecToTimeval(max(wait, 0).Nanoseconds())
+	_, err := unix.Select(fd+1, reads, writes, nil, &timeout)
+	return (reads != nil && read.IsSet(fd)) || (writes != nil && write.IsSet(fd)), err
 }
 
 func registrationTTYWrite(ctx context.Context, fd int, data []byte) error {

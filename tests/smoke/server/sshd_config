@@ -1,0 +1,23 @@
+Port 22
+ListenAddress 0.0.0.0
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_rsa_key
+PermitRootLogin no
+AllowUsers alice bob
+PasswordAuthentication yes
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM no
+PermitEmptyPasswords no
+StrictModes yes
+AuthorizedKeysFile .ssh/authorized_keys
+AllowAgentForwarding yes
+AllowTcpForwarding yes
+GatewayPorts no
+PermitTunnel no
+PermitTTY yes
+X11Forwarding no
+PermitUserEnvironment no
+UseDNS no
+LogLevel VERBOSE
+Subsystem sftp internal-sftp

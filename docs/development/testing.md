@@ -19,6 +19,20 @@ When an OpenSSH client is installed, normal PTY tests also verify password
 authentication and binary archive upload/download against a disposable local
 SSH endpoint, including decompression and checksum validation.
 
+## Native Linux and macOS container smoke environment
+
+The repository's [smoke environment](https://github.com/jfardello/sshx/tree/main/tests/smoke)
+packages the current worktree and native ARM64 executables for transfer to a Mac,
+then provisions a dedicated Colima runtime and private OpenSSH containers. Linux
+runs use the same cases against a local Docker daemon. Both platforms provide
+`make run`, human-operated `make gui`, and a separate `make headless` check.
+Homebrew bootstrap and Colima management remain macOS-only. The Makefile also
+provides packaging, deployment and cleanup.
+Host credentials, configuration, keyrings and sockets are isolated per run.
+Reports distinguish real CLI/server results, scripted prompt helpers, native GUI
+interaction and unsupported or untested cases. Mac GUI evidence requires a real
+graphical login; Linux orchestration checks do not establish macOS usability.
+
 ## SSH terminal selection
 
 Parser tests cover optional queries, SSH/root parity, config precedence and
