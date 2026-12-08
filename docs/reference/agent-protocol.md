@@ -114,6 +114,10 @@ It sends one UTF-8 JSON object over a private stdin pipe and closes the pipe:
 }
 ```
 
+The version-1 request and response limits are each 16 KiB. A shared execution
+component enforces these caller-specific bounds without interpreting the JSON;
+the agent retains protocol validation and signing authorization.
+
 Unknown destinations contain only `{"status":"unknown"}`. The helper must make
 an explicit local decision and reply once on its private stdout pipe:
 
@@ -133,7 +137,16 @@ The helper receives only a fixed PATH/LANG plus HOME and selected desktop routin
 variables. It does not inherit agent sockets, activation descriptors, GPG/gopass
 configuration, loader overrides or arbitrary caller variables. stderr is discarded;
 `--verbose` reports only fixed, secret-safe categories in the agent. The optional
-Tk helper defaults confirmation to No and uses masked passphrase input.
+Tk helper defaults confirmation to No and uses masked passphrase input. The
+optional [Zenity helper](../agent/confirmation.md#enable-and-run) uses the same
+version-1 messages, requires all documented request fields and defaults to Reject.
+Request IDs and data digests are exactly 64 lowercase hexadecimal characters;
+key and verified host fingerprints use canonical unpadded SHA256 base64.
+Unknown destinations cannot carry host or username assertions. Verified
+destinations require both host fingerprint and username. Both helpers remain
+explicitly configured. Version 1 does not support credential selection; the
+Zenity helper implements a separate [version-2 selection protocol](credential-selection.md).
+The agent continues to send version-1 requests with 16 KiB request/response bounds.
 
 
 ## Further reading

@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/creack/pty"
 	"golang.org/x/term"
@@ -32,6 +33,55 @@ func TestCopyOutputAndAnswer(t *testing.T) {
 	}
 	if got, want := input.String(), "secret\r"; got != want {
 		t.Fatalf("PTY input = %q, want %q", got, want)
+	}
+}
+
+func TestCopyOutputAndAnswerReadEOF(t *testing.T) {
+	for _, dataWithEOF := range []bool{false, true} {
+		t.Run(fmt.Sprint(dataWithEOF), func(t *testing.T) {
+			// Exercise both a final (0, EOF) read and a final (n, EOF) read.
+			var reader io.Reader = strings.NewReader("Password: ")
+			if dataWithEOF {
+				reader = iotest.DataErrReader(reader)
+			}
+			var output, input bytes.Buffer
+			if err := copyOutputAndAnswer(reader, &output, &input, []byte("secret")); err != nil {
+				t.Fatal("normal read EOF became a session failure:", err)
+			}
+			if output.String() != "Password: " || input.String() != "secret\r" {
+				t.Fatalf("last output or password reply lost: %q %q", &output, &input)
+			}
+		})
+	}
+	// Redirected binary data is still completely drained before completion.
+	payload := bytes.Repeat([]byte{0, 4, 10, 13, 255}, 8192)
+	var output bytes.Buffer
+	if err := copyOutputAndAnswer(iotest.DataErrReader(bytes.NewReader(payload)), &output, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(output.Bytes(), payload) {
+		t.Fatal("binary output changed at EOF")
+	}
+}
+
+type eofWriter struct{}
+
+func (eofWriter) Write([]byte) (int, error) { return 0, io.EOF }
+
+func TestCopyOutputAndAnswerPreservesWriteEOF(t *testing.T) {
+	for _, passwordWrite := range []bool{false, true} {
+		t.Run(fmt.Sprint(passwordWrite), func(t *testing.T) {
+			var output, input io.Writer = io.Discard, io.Discard
+			if passwordWrite {
+				input = eofWriter{}
+			} else {
+				output = eofWriter{}
+			}
+			err := copyOutputAndAnswer(iotest.DataErrReader(strings.NewReader("Password: ")), output, input, []byte("secret"))
+			if !errors.Is(err, io.EOF) {
+				t.Fatalf("writer failure was suppressed: %v", err)
+			}
+		})
 	}
 }
 

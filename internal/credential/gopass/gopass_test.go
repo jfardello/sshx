@@ -86,7 +86,7 @@ func TestGopassSecretUsesPasswordOnlyAndClearsCommandOutput(t *testing.T) {
 	}
 	defer clearBytes(secret)
 
-	if want := []string{"show", "--password", "--", "servers/user@example.com"}; !reflect.DeepEqual(gotArgs, want) {
+	if want := []string{"show", "--password", "--nofuzzysearch", "--", "servers/user@example.com"}; !reflect.DeepEqual(gotArgs, want) {
 		t.Fatalf("gopass args = %#v, want %#v", gotArgs, want)
 	}
 	if !bytes.Equal(secret, []byte("secret")) {
