@@ -6,20 +6,29 @@ and native agent work to internal packages.
 | Package | Responsibility |
 | --- | --- |
 | `cmd/sshx` | Executable entry point |
+| `cmd/sshx-prompt-zenity` | Optional desktop helper supervisor and dialog worker |
 | `internal/cli` | Command parsing, credential selection, agent lifecycle |
 | `internal/config` | Strict YAML defaults and precedence |
 | `internal/credential` | Shared credential contracts |
 | `internal/credential/gopass` | Direct gopass adapter |
 | `internal/credential/secretservice` | D-Bus adapter and provider monitoring |
 | `internal/keystore` | Backend key-store construction |
+| `internal/helperexec` | Trusted local helper execution over private pipes |
+| `internal/promptprotocol` | Separate strict version-1 signing and version-2 selection protocols |
+| `internal/promptzenity` | Prompt rendering and injectable Zenity dialog adapter |
+| `internal/desktopselect` | Bounded version-2 caller returning an original candidate index |
 | `internal/pty` | Password-mode controlling PTY and stream forwarding |
 | `internal/agent` | Registry, socket protocol, policies, signing and lifecycle |
 | `internal/sensitive` | Owned sensitive-buffer cleanup |
 
 ## Password path
 
-CLI options are merged with YAML defaults before credential access. The selected
-provider resolves one credential and returns its password. SSH/SCP starts in a
+CLI options are merged with YAML defaults before credential access. SSH selection
+retains private copies of validated candidate references. A desktop helper receives
+only display metadata and per-request tokens; its validated choice identifies an
+original reference without another lookup. Terminal preflight precedes desktop
+discovery, and the picker context ends before the selected password is read.
+The selected provider returns only that credential's password. SSH/SCP starts in a
 new session with a PTY as controlling terminal. The wrapper detects the password
 prompt, writes the password and continues stream forwarding, resize propagation
 and terminal restoration.
@@ -33,6 +42,11 @@ until child exit because OpenSSH closes inherited descriptors before reopening
 its interactive relay when output is redirected.
 
 ## Agent path
+
+The agent remains one Go package, with filenames grouped by responsibility.
+Its [package reading guide](https://github.com/jfardello/sshx/blob/main/internal/agent/doc.go) maps those groups,
+shared test fixtures and state ownership. Start with the API, server and protocol
+adapter, then follow the signing service into policy and key handling.
 
 A public registry snapshot maps canonical public blobs to backend references and
 policies. Each accepted socket gets its own connection adapter and verified
@@ -53,6 +67,26 @@ identity so shutdown cannot unlink a replacement endpoint. Systemd owns activate
 sockets; sshx owns only its adopted descriptor and accepted connections.
 Command-scoped instances terminate with their child and clean up their private
 runtime directory.
+
+## Trusted helper execution
+
+The shared helper runner accepts an absolute executable path, borrowed request
+bytes, a caller context and explicit request/response byte limits. It supplies
+private pipes, a curated environment, sanitized errors, and process-group
+cleanup. It does not parse JSON or decide authorization. Callers own request
+interpretation, operation deadlines, admission/concurrency limits, and response
+validation. Successful response buffers belong to the caller and must be cleared;
+the runner clears failed response buffers without returning partial data.
+
+The agent keeps its four-job nonqueued gate and 30-second overall signing
+deadline. It uses 16 KiB request and response limits and continues to validate
+version-1 request IDs, operations and passphrases itself. Policy and generation
+checks remain in the agent before and after prompts and private-key operations.
+Other callers can choose different limits without changing the agent protocol.
+
+Executable trust is checked at configuration and again for each invocation.
+The helper guide describes the [pathname substitution limits](../agent/confirmation.md#enable-and-run)
+and [process-group cleanup limits](../agent/confirmation.md#bounds-and-invalidation).
 
 The [protocol reference](../reference/agent-protocol.md) contains bounds and
 wire details. [Testing](testing.md) describes fixtures and reproducible checks.

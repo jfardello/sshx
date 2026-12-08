@@ -68,6 +68,55 @@ splitting, not shell evaluation; quoting inside an option string does not create
 shell expansion. [Configuration](configuration.md) explains replacement of YAML
 defaults and repeated `-x` options.
 
+## Choose a stored credential
+
+The optional terminal picker browses metadata before retrieving one password:
+
+```sh
+sshx --ui shell --gopass-prefix infrastructure/production
+sshx ssh --ui shell --secret-collection Login
+sshx ssh production --ui shell
+```
+
+Without a query, the picker always opens, even for one candidate. With a query,
+an exact gopass path or one valid match connects directly; multiple matches open
+the picker and no matches fail. Existing matching precedence remains unchanged.
+Invalid target metadata fails before prompting or password retrieval.
+
+The numbered menu uses the controlling terminal, independently of redirected
+stdin/stdout. Entering a number selects that original entry; `0`, empty input,
+EOF or an interrupt cancels with status 130. Input is bounded to four digits and
+the picker has a 30-second deadline. There is no command interpreter, history,
+password-entry fallback or provider-unlock change. Terminal state and descriptors
+are restored/closed before password retrieval and OpenSSH startup.
+
+`--ui none` is the default and keeps the existing required-query and ambiguous
+listing behavior. [SSH defaults](configuration.md#ssh-selection-defaults) can
+enable the picker; a CLI `--ui none` explicitly disables a configured mode.
+SCP and `credentials list` retain their existing behavior.
+
+Desktop selection uses the optional [Zenity helper](agent/confirmation.md#enable-and-run)
+and an independent SSH helper setting:
+
+```sh
+sshx ssh --ui desktop --prompt-helper "$HOME/.local/bin/sshx-prompt-zenity"
+sshx ssh production --ui desktop --prompt-helper "$HOME/.local/bin/sshx-prompt-zenity"
+```
+
+A controlling terminal is still required for SSH, even when stdin/stdout are
+redirected or one queried credential connects directly. This is checked before
+password retrieval. The desktop picker has a 30-second deadline that ends before
+SSH starts. Only the selected original reference is read; deleted entries fail
+without replacement lookup. Cancellation returns 130, unavailable or invalid UI
+returns 1, and a connected session preserves SSH's exit status. No shell picker
+fallback occurs. The [desktop protocol](reference/credential-selection.md)
+describes metadata privacy and response validation.
+
+Place sshx options before the remote command. After its first word, tokens such
+as `--ui` and `--prompt-helper` belong to the remote command. Use `-x` or
+`--options` for native OpenSSH options before an optional query; native options
+after a supplied query retain their arguments. `--` ends sshx option parsing.
+
 ## Credential discovery
 
 ```sh

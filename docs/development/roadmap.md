@@ -12,17 +12,16 @@ their current contracts.
 
 ## Desktop helper and password selection
 
-- Add an optional Go Zenity helper for signing approval and masked passphrase
-  entry, preserving the existing Tk helper and agent protocol.
-- Add opt-in terminal or desktop credential selection for password SSH and its
-  shorthand. Default behavior, SCP, and credential listing remain unchanged.
-- Select from scoped metadata before retrieving one secret; preserve terminal
-  ownership, redirected input, cancellation, and SSH exit status.
-- Keep helpers explicitly configured, requests bounded, and failures default-deny.
-  Desktop selection uses a separate protocol and still needs a terminal for SSH.
-- Clarify “shell mode” before implementation: the draft proposes a numbered
-  terminal selector, not a persistent command interpreter. The helper can proceed
-  independently; desktop dependencies require real session testing.
+The optional Go Zenity helper provides signing approval and masked passphrase
+entry alongside the existing version-1 Tk helper; see
+[local confirmation](../agent/confirmation.md). Its separate
+[version-2 credential-selection protocol](../reference/credential-selection.md)
+and list dialog are implemented. Password SSH and its shorthand also provide an
+opt-in numbered [terminal picker](../password-authentication.md#choose-a-stored-credential)
+with separate SSH UI/helper settings. Desktop selection connects through the same
+PTY runner using the selected original credential reference. It preserves terminal
+requirements, cancellation, redirected input and SSH exit status. Helpers remain
+explicitly configured, requests are bounded, and failures stop before connection.
 
 ## Native Windows support
 

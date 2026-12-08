@@ -139,7 +139,7 @@ func (s *gopassStore) Secret(ctx context.Context, credential credentialRef, opti
 	var output []byte
 	var err error
 	if options.AllowInteraction {
-		output, err = s.run(ctx, "show", "--password", "--", credential.ID)
+		output, err = s.run(ctx, "show", "--password", "--nofuzzysearch", "--", credential.ID)
 	} else {
 		if !validAgentGopassPath(credential.ID) {
 			return nil, errCredentialReference
