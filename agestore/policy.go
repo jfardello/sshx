@@ -200,14 +200,22 @@ func (p *CreationPolicy) Match(path string) (Placement, error) {
 	if err := ValidatePath(path); err != nil {
 		return Placement{}, err
 	}
-	for _, rule := range p.rules {
-		if rule.path.MatchString(path) {
-			result := rule.placement
-			result.Recipients = slices.Clone(result.Recipients)
-			return result, nil
+	rule := p.matchRule(path)
+	if rule == nil {
+		return Placement{}, ErrUnmatchedPath
+	}
+	result := rule.placement
+	result.Recipients = slices.Clone(result.Recipients)
+	return result, nil
+}
+
+func (p *CreationPolicy) matchRule(path string) *compiledRule {
+	for i := range p.rules {
+		if p.rules[i].path.MatchString(path) {
+			return &p.rules[i]
 		}
 	}
-	return Placement{}, ErrUnmatchedPath
+	return nil
 }
 
 // Canonical returns a detached copy of the canonical policy JSON.

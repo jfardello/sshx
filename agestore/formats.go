@@ -134,11 +134,15 @@ func (p Payload) CheckBinding(c Catalog, entryID ID) error {
 		return ErrIntegrity
 	}
 	for _, entry := range c.Entries {
-		if entry.ID == entryID && entry.Type == p.Type && entry.Path == p.Path && equalMetadata(entry.Metadata, p.Metadata) {
+		if p.matchesEntry(entry) {
 			return nil
 		}
 	}
 	return ErrIntegrity
+}
+
+func (p Payload) matchesEntry(entry Entry) bool {
+	return p.EntryID == entry.ID && p.Type == entry.Type && p.Path == entry.Path && equalMetadata(p.Metadata, entry.Metadata)
 }
 
 func equalMetadata(a, b map[string]string) bool {

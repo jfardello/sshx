@@ -14,8 +14,17 @@
 // scrypt call already in progress runs to completion. Version 1 uses X25519,
 // which provides classical security without post-quantum resistance.
 //
-// These primitives do not manage store publication or establish trust in a
-// policy. Hashes and authenticated envelopes detect substitution when checked
-// against a trusted reference. They do not authenticate the writer or prove
-// the complete set of recipients.
+// A store uses manifest.json as its active index, policies/<id>.yaml for
+// immutable public policies, and objects/<id>.age for immutable armored
+// catalogs and payloads. Each object name uses a fresh opaque ID.
+// Policy can be inspected without identities. Opening a snapshot for reads
+// requires an explicit policy pin for that store ID. Snapshot.List decrypts
+// catalogs for metadata, and Snapshot.Read resolves an exact Ref and
+// authenticates its payload. Both recheck snapshot validity before returning.
+// Linux and macOS support secure on-disk reads.
+//
+// Hashes and authenticated envelopes detect substitution against trusted
+// references. They do not authenticate the writer or prove the complete set of
+// recipients. Store publication and persistent policy acceptance are separate
+// from this read layer.
 package agestore

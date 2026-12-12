@@ -1,10 +1,13 @@
 package agestore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"slices"
+
+	"filippo.io/age"
 
 	"github.com/jfardello/sshx/agestore/internal/agecrypto"
 )
@@ -86,7 +89,20 @@ func DecryptPayload(ctx context.Context, r io.Reader, expected Digest, access Ac
 	return decodePayload(ctx, data)
 }
 
-func decryptObject(ctx context.Context, r io.Reader, expected Digest, access Access, armoredLimit, plainLimit int) ([]byte, error) {
+// objectReader keeps successful and failed unlock attempts only for the
+// duration of one public operation, across its catalogs and payload.
+type objectReader struct {
+	access  Access
+	sources []identityAttempt
+}
+
+type identityAttempt struct {
+	loaded bool
+	key    *age.X25519Identity
+	err    error
+}
+
+func newObjectReader(ctx context.Context, access Access) (*objectReader, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -100,44 +116,80 @@ func decryptObject(ctx context.Context, r io.Reader, expected Digest, access Acc
 		}
 		paths[source.Path] = true
 	}
+	return &objectReader{access: access, sources: make([]identityAttempt, len(access.Identities))}, nil
+}
+
+func decryptObject(ctx context.Context, r io.Reader, expected Digest, access Access, armoredLimit, plainLimit int) ([]byte, error) {
+	reader, err := newObjectReader(ctx, access)
+	if err != nil {
+		return nil, err
+	}
 	ciphertext, err := readObject(ctx, r, armoredLimit, expected)
 	if err != nil {
 		return nil, err
 	}
+	data, _, err := reader.decrypt(ctx, ciphertext, plainLimit)
+	return data, err
+}
+
+func decodeObjectArmor(ctx context.Context, ciphertext []byte) ([]byte, error) {
 	raw, err := agecrypto.DecodeArmor(ctx, ciphertext)
 	if errors.Is(err, agecrypto.ErrCiphertext) {
 		return nil, ErrIntegrity
 	}
+	return raw, err
+}
+
+func (o *objectReader) decrypt(ctx context.Context, ciphertext []byte, plainLimit int) ([]byte, *age.X25519Identity, error) {
+	raw, err := decodeObjectArmor(ctx, ciphertext)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	// Check the public envelope before asking for identities. This also
+	// distinguishes an invalid header when no identity can authenticate it.
+	header, err := age.ExtractHeader(bytes.NewReader(raw))
+	const nonceAndTagBytes = 32
+	if err != nil || len(raw)-len(header) < nonceAndTagBytes {
+		return nil, nil, ErrIntegrity
 	}
 	var unavailable error
-	for _, source := range access.Identities {
-		identity, err := loadIdentity(ctx, access.StoreRoot, source, access.Unlock)
-		if errors.Is(err, ErrLocked) || errors.Is(err, ErrPassphrase) {
-			unavailable = errors.Join(unavailable, err)
+	for i, source := range o.access.Identities {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		attempt := &o.sources[i]
+		if !attempt.loaded {
+			attempt.key, attempt.err = loadIdentity(ctx, o.access.StoreRoot, source, o.access.Unlock)
+			attempt.loaded = true
+		}
+		if errors.Is(attempt.err, ErrLocked) || errors.Is(attempt.err, ErrPassphrase) {
+			unavailable = errors.Join(unavailable, attempt.err)
 			continue
 		}
-		if err != nil {
-			return nil, err
+		if attempt.err != nil {
+			return nil, nil, attempt.err
 		}
-		data, err := agecrypto.Decrypt(ctx, raw, identity, plainLimit)
-		switch {
-		case errors.Is(err, agecrypto.ErrNoMatch):
+		data, err := decryptWithKey(ctx, raw, attempt.key, plainLimit)
+		if errors.Is(err, agecrypto.ErrNoMatch) {
 			continue
-		case errors.Is(err, agecrypto.ErrCiphertext):
-			return nil, ErrIntegrity
-		default:
-			return data, err
 		}
+		return data, attempt.key, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if unavailable != nil {
-		return nil, unavailable
+		return nil, nil, unavailable
 	}
-	return nil, ErrInaccessible
+	return nil, nil, ErrInaccessible
+}
+
+func decryptWithKey(ctx context.Context, raw []byte, key *age.X25519Identity, plainLimit int) ([]byte, error) {
+	data, err := agecrypto.Decrypt(ctx, raw, key, plainLimit)
+	if errors.Is(err, agecrypto.ErrCiphertext) {
+		err = ErrIntegrity
+	}
+	return data, err
 }
 
 // readObject checks optional exact ciphertext bindings before decryption.

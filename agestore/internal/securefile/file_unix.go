@@ -89,9 +89,12 @@ func openIdentityParent(storeRoot, path string) (int, string, error) {
 	}
 	// An existing root must be a real directory, not an alias for the
 	// identity directory. Allow a future store below an existing ancestor.
-	_, storeInfo, err := walk(storeRoot, true, nil)
+	storeFD, storeInfo, err := walk(storeRoot, true, nil)
 	if err != nil {
 		return -1, "", err
+	}
+	if storeFD >= 0 {
+		unix.Close(storeFD)
 	}
 	parent, _, err := walk(filepath.Dir(path), false, storeInfo)
 	return parent, filepath.Base(path), err
@@ -103,7 +106,7 @@ func cleanAbsolute(path string) bool {
 
 // walk opens each component without following links and verifies the opened
 // directory. An optional excluded inode also catches aliasing by mount points.
-func walk(path string, store bool, excluded *unix.Stat_t) (int, *unix.Stat_t, error) {
+func walk(path string, allowMissing bool, excluded *unix.Stat_t) (int, *unix.Stat_t, error) {
 	fd, err := unix.Open("/", dirFlags, 0)
 	if err != nil {
 		return -1, nil, ErrIO
@@ -125,7 +128,7 @@ func walk(path string, store bool, excluded *unix.Stat_t) (int, *unix.Stat_t, er
 		for i, part := range parts {
 			next, err := unix.Openat(fd, part, dirFlags, 0)
 			if err != nil {
-				if store && errors.Is(err, unix.ENOENT) {
+				if allowMissing && errors.Is(err, unix.ENOENT) {
 					return fail(nil)
 				}
 				return fail(fileError(err))
@@ -135,7 +138,7 @@ func walk(path string, store bool, excluded *unix.Stat_t) (int, *unix.Stat_t, er
 			if unix.Fstat(fd, &info) != nil {
 				return fail(ErrIO)
 			}
-			if !store && excluded != nil && info.Dev == excluded.Dev && info.Ino == excluded.Ino {
+			if excluded != nil && info.Dev == excluded.Dev && info.Ino == excluded.Ino {
 				return fail(ErrUnsafe)
 			}
 			trustedOwner := info.Uid == rootUID || info.Uid == uint32(os.Geteuid())
@@ -144,10 +147,6 @@ func walk(path string, store bool, excluded *unix.Stat_t) (int, *unix.Stat_t, er
 				return fail(ErrUnsafe)
 			}
 		}
-	}
-	if store {
-		unix.Close(fd)
-		fd = -1
 	}
 	return fd, &info, nil
 }

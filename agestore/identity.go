@@ -20,7 +20,8 @@ type IdentityOptions struct {
 
 // UnlockFunc transfers the returned mutable passphrase to the library to clear,
 // including when an error is returned. Calls are made at most once per source
-// per operation. A nil callback never prompts.
+// per operation. It should return promptly when ctx is canceled. A nil
+// callback never prompts.
 type UnlockFunc func(ctx context.Context, source IdentitySource) ([]byte, error)
 
 // IdentitySource names a file containing one X25519 identity.
