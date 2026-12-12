@@ -51,7 +51,7 @@ func (s *Snapshot) bindRules() error {
 // CheckValid verifies that the store directory, manifest identity and exact
 // bytes, and referenced policy still match the snapshot. It can be called
 // after operation-local work such as signing, before releasing the result.
-// Coordinating this check with concurrent publishers requires a completion gate.
+// Use Complete to exclude cooperating publishers during a short callback.
 func (s *Snapshot) CheckValid(ctx context.Context) error {
 	dir, err := s.openCurrent(ctx)
 	if err != nil {

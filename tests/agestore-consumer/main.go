@@ -39,34 +39,36 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	policy, err := agestore.CompilePolicy(ctx, agestore.Policy{
+	policy := agestore.Policy{
 		Version: agestore.Version,
 		Admins:  []string{admin},
 		Rules:   []agestore.Rule{{ID: "notes", Path: "^notes/", Recipients: []string{reader}}},
-	})
+	}
+	_, initResult, review, err := agestore.Init(ctx, root, policy, agestore.Options{})
+	if err != nil {
+		return err
+	}
+	if initResult.State != agestore.Published {
+		return errors.New("initialization was not published")
+	}
+	// The example owns both identities and knows the policy it expects.
+	expected, err := agestore.CompilePolicy(ctx, policy)
+	if err != nil {
+		return err
+	}
+	if review.Pin.Digest != expected.Digest() {
+		return errors.New("unexpected initial policy")
+	}
+	store, err := agestore.Open(ctx, root, agestore.Options{AcceptedPolicy: review.Pin})
 	if err != nil {
 		return err
 	}
 	path := "notes/example"
-	placement, err := policy.Match(path)
-	if err != nil {
-		return err
-	}
 	secret := []byte("example")
 	defer clear(secret)
-	payload := agestore.Payload{
-		Version: agestore.Version, StoreID: agestore.NewID(), GroupID: agestore.NewID(),
-		EntryID: agestore.NewID(), Path: path, Type: "example.note",
-		Metadata: map[string]string{"label": "example"}, RecipientDigest: placement.Digest, Data: secret,
-	}
-	if err := writeFixture(ctx, root, policy, placement, payload); err != nil {
-		return err
-	}
-
-	// Pin the policy we created. Other consumers can use InspectPolicy to
-	// present the public policy to their user before obtaining acceptance.
-	pin := agestore.PolicyPin{StoreID: payload.StoreID, Digest: policy.Digest()}
-	store, err := agestore.Open(ctx, root, agestore.Options{AcceptedPolicy: pin})
+	entry := agestore.Entry{Path: path, Type: "example.note", Metadata: map[string]string{"label": "example"}}
+	adminAccess := agestore.Access{Identities: []agestore.IdentitySource{{Path: adminPath}}}
+	added, err := store.Put(ctx, entry, secret, adminAccess, false)
 	if err != nil {
 		return err
 	}
@@ -79,9 +81,9 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	want := agestore.Ref{StoreID: payload.StoreID, EntryID: payload.EntryID}
+	want := added.Ref
 	if len(list.Entries) != 1 || list.Entries[0].Ref != want || list.Entries[0].Path != path ||
-		list.Entries[0].Type != payload.Type || list.Entries[0].Metadata["label"] != "example" || list.InaccessibleGroups != 0 {
+		list.Entries[0].Type != entry.Type || list.Entries[0].Metadata["label"] != "example" || list.InaccessibleGroups != 0 {
 		return errors.New("public API returned unexpected metadata")
 	}
 	ref, err := snapshot.ResolvePath(ctx, path, access)
@@ -96,55 +98,40 @@ func run(ctx context.Context) error {
 	if ref != want || !bytes.Equal(secret, result) {
 		return errors.New("public API round trip changed the entry")
 	}
-	return snapshot.CheckValid(ctx)
-}
-
-// Fixture assembly writes the v1 layout in a disposable directory. Store
-// transactions will replace this when the public mutation API is available.
-func writeFixture(ctx context.Context, root string, policy *agestore.CreationPolicy, placement agestore.Placement, payload agestore.Payload) error {
-	objects, policies := filepath.Join(root, "objects"), filepath.Join(root, "policies")
-	for _, dir := range []string{root, objects, policies} {
-		if err := os.Mkdir(dir, 0700); err != nil {
-			return err
-		}
-	}
-	write := func(directory, suffix string, data []byte) (agestore.ObjectRef, error) {
-		id := agestore.NewID()
-		err := os.WriteFile(filepath.Join(directory, string(id)+suffix), data, 0600)
-		return agestore.ObjectRef{ID: id, Hash: agestore.Hash(data)}, err
-	}
-	payloadBytes, err := agestore.EncryptPayload(ctx, payload, placement.Recipients)
+	replacement := []byte("revised")
+	defer clear(replacement)
+	replaced, err := store.Put(ctx, entry, replacement, access, true)
 	if err != nil {
 		return err
 	}
-	payloadRef, err := write(objects, ".age", payloadBytes)
+	if replaced.Ref != ref || !errors.Is(snapshot.CheckValid(ctx), agestore.ErrStaleSnapshot) {
+		return errors.New("replacement changed the reference or left a stale snapshot valid")
+	}
+	current, err := store.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
-	catalog := agestore.Catalog{
-		Version: agestore.Version, StoreID: payload.StoreID, GroupID: payload.GroupID, RecipientDigest: placement.Digest,
-		Entries: []agestore.Entry{{
-			ID: payload.EntryID, Type: payload.Type, Path: payload.Path, Metadata: payload.Metadata, Payload: payloadRef,
-		}},
-	}
-	catalogBytes, err := agestore.EncryptCatalog(ctx, catalog, placement.Recipients)
+	data, err := current.Read(ctx, ref, adminAccess)
 	if err != nil {
 		return err
 	}
-	catalogRef, err := write(objects, ".age", catalogBytes)
+	defer clear(data)
+	if !bytes.Equal(data, replacement) {
+		return errors.New("replacement did not reach the administrator")
+	}
+	if _, err := store.Delete(ctx, ref, adminAccess); err != nil {
+		return err
+	}
+	current, err = store.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
-	policyRef, err := write(policies, ".yaml", policy.Canonical())
+	list, err = current.List(ctx, access)
 	if err != nil {
 		return err
 	}
-	manifest, err := (agestore.Manifest{
-		Version: agestore.Version, StoreID: payload.StoreID, Generation: agestore.NewID(), Policy: policyRef,
-		Groups: []agestore.Group{{RuleID: placement.RuleID, GroupID: payload.GroupID, Catalog: catalogRef}},
-	}).Marshal()
-	if err != nil {
-		return err
+	if len(list.Entries) != 0 {
+		return errors.New("deleted entry still visible")
 	}
-	return os.WriteFile(filepath.Join(root, "manifest.json"), manifest, 0600)
+	return nil
 }

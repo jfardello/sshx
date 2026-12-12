@@ -25,6 +25,19 @@
 //
 // Hashes and authenticated envelopes detect substitution against trusted
 // references. They do not authenticate the writer or prove the complete set of
-// recipients. Store publication and persistent policy acceptance are separate
-// from this read layer.
+// recipients. Callers manage policy acceptance outside the shared store.
+//
+// Init creates a store below an existing parent and returns its policy for
+// explicit review. Open with the accepted pin to use Put, Delete or DeletePath.
+// Writers prepare encryption before taking manifest.json.lock. They fail fast
+// with ErrBusy on contention or ErrConflict if the starting snapshot changed.
+// Check MutationResult.State even on error. PublishedDurabilityUncertain means
+// the manifest is visible but its final directory sync failed. Reinspect the
+// store before deciding how to recover.
+//
+// Init creates a .gitignore when absent. Existing ignore files are preserved.
+// In that case include /manifest.json.lock and .agestore-*.tmp in local rules.
+// Unreferenced reports historical and interrupted objects. Physical cleanup
+// requires an offline store with no readers or writers. Removing a reference
+// cannot revoke access to earlier ciphertext or copies in version history.
 package agestore

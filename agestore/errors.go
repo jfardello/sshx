@@ -7,6 +7,8 @@ import (
 )
 
 var (
+	ErrBusy          = errors.New("age store publication lock busy")
+	ErrConflict      = errors.New("age store changed during mutation")
 	ErrInvalidFormat = format.ErrInvalidFormat
 	ErrVersion       = errors.New("unsupported age store format version")
 	ErrInvalidPath   = errors.New("invalid age store logical path")
@@ -19,7 +21,7 @@ var (
 	ErrInaccessible  = errors.New("no supplied age identity can decrypt this object")
 	ErrIntegrity     = errors.New("age store object integrity check failed")
 	ErrIO            = errors.New("age store I/O operation failed")
-	ErrExists        = errors.New("age identity file already exists")
+	ErrExists        = errors.New("age store entry or file already exists")
 	ErrUnsupported   = errors.New("secure age store files are unsupported on this platform")
 	ErrUntrusted     = errors.New("age store policy has not been accepted")
 	ErrStaleSnapshot = errors.New("age store snapshot is stale")

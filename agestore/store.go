@@ -38,11 +38,12 @@ type PolicyReview struct {
 	Policy Policy
 }
 
-// Store is a read-only handle to an age store directory. It holds no open
+// Store is a handle to an age store directory. It holds no open
 // files or unlocked identities.
 type Store struct {
-	root string
-	pin  PolicyPin
+	root  string
+	pin   PolicyPin
+	stage securefile.Stage
 }
 
 // Open checks the manifest of a store at a clean absolute path. Policy
