@@ -1,0 +1,24 @@
+package agestore
+
+import (
+	"errors"
+
+	"github.com/jfardello/sshx/agestore/internal/format"
+)
+
+var (
+	ErrInvalidFormat = format.ErrInvalidFormat
+	ErrVersion       = errors.New("unsupported age store format version")
+	ErrInvalidPath   = errors.New("invalid age store logical path")
+	ErrTooLarge      = format.ErrTooLarge
+	ErrUnmatchedPath = errors.New("no creation rule matches the path")
+	ErrLocked        = errors.New("encrypted age identity requires an unlock callback")
+	ErrIdentity      = errors.New("invalid or unsafe age identity")
+	ErrPassphrase    = errors.New("age identity passphrase rejected or unavailable")
+	ErrWorkFactor    = errors.New("age identity exceeds the scrypt work limit")
+	ErrInaccessible  = errors.New("no supplied age identity can decrypt this object")
+	ErrIntegrity     = errors.New("age store object integrity check failed")
+	ErrIO            = errors.New("age store I/O operation failed")
+	ErrExists        = errors.New("age identity file already exists")
+	ErrUnsupported   = errors.New("secure age identity files are unsupported on this platform")
+)

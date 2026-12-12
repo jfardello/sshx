@@ -38,19 +38,21 @@ jobs:
 
       - name: Measure target branch coverage
         working-directory: baseline
-        run: >-
-          go test
-          -covermode=atomic
-          -coverprofile="${RUNNER_TEMP}/baseline.coverage"
-          ./...
+        run: |
+          go test -covermode=atomic -coverprofile="${RUNNER_TEMP}/baseline.coverage" ./...
+          if [[ -d agestore ]]; then
+            go test -covermode=atomic -coverpkg=./agestore/... -coverprofile="${RUNNER_TEMP}/baseline-age.coverage" ./agestore/...
+            tail -n +2 "${RUNNER_TEMP}/baseline-age.coverage" >> "${RUNNER_TEMP}/baseline.coverage"
+          fi
 
       - name: Measure proposed coverage
         working-directory: candidate
-        run: >-
-          go test
-          -covermode=atomic
-          -coverprofile="${RUNNER_TEMP}/candidate.coverage"
-          ./...
+        run: |
+          go test -covermode=atomic -coverprofile="${RUNNER_TEMP}/candidate.coverage" ./...
+          if [[ -d agestore ]]; then
+            go test -covermode=atomic -coverpkg=./agestore/... -coverprofile="${RUNNER_TEMP}/candidate-age.coverage" ./agestore/...
+            tail -n +2 "${RUNNER_TEMP}/candidate-age.coverage" >> "${RUNNER_TEMP}/candidate.coverage"
+          fi
 
       - name: Reject coverage regressions
         shell: bash
@@ -58,12 +60,14 @@ jobs:
           coverage_percent() {
             awk '
               NR > 1 {
-                total += $2
-                if ($3 > 0) {
-                  covered += $2
-                }
+                statements[$1] = $2
+                if ($3 > 0) hit[$1] = 1
               }
               END {
+                for (block in statements) {
+                  total += statements[block]
+                  if (hit[block]) covered += statements[block]
+                }
                 if (total == 0) {
                   exit 1
                 }
@@ -139,6 +143,16 @@ jobs:
       - name: Run go vet
         working-directory: candidate
         run: go vet ./...
+
+      - name: Verify the age store public API from a separate module
+        working-directory: candidate/tests/agestore-consumer
+        run: |
+          deps=$(GOWORK=off go list -mod=readonly -deps .)
+          if grep -q '^github.com/jfardello/sshx/internal/' <<< "$deps"; then
+            echo "::error::The age store depends on sshx internals"
+            exit 1
+          fi
+          GOWORK=off go run -mod=readonly .
 
       - name: Cross-build release targets without CGO
         working-directory: candidate
