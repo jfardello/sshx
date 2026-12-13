@@ -25,6 +25,8 @@ type EntryInfo struct {
 type Listing struct {
 	Entries            []EntryInfo
 	InaccessibleGroups int
+	// Locked indicates at least one group needed an unavailable or rejected passphrase.
+	Locked bool
 }
 
 // List opens only catalogs. Unavailable identities may produce a partial
@@ -41,6 +43,7 @@ func (s *Snapshot) List(ctx context.Context, access Access) (Listing, error) {
 			return nil
 		})
 		listing.InaccessibleGroups = skipped.count
+		listing.Locked = skipped.unlockErr != nil
 		if err == nil {
 			slices.SortFunc(listing.Entries, func(a, b EntryInfo) int { return strings.Compare(a.Path, b.Path) })
 		}
@@ -92,6 +95,19 @@ func (s *Snapshot) ResolvePath(ctx context.Context, path string, access Access) 
 // authenticated bindings and snapshot validity before releasing bytes.
 // The caller owns the returned buffer and should clear it after use.
 func (s *Snapshot) Read(ctx context.Context, ref Ref, access Access) ([]byte, error) {
+	return s.read(ctx, ref, "", access)
+}
+
+// ReadTyped checks the catalog type before opening the payload. A different
+// type is treated as absent from the requested set of entries.
+func (s *Snapshot) ReadTyped(ctx context.Context, ref Ref, kind string, access Access) ([]byte, error) {
+	if kind == "" {
+		return nil, ErrInvalidFormat
+	}
+	return s.read(ctx, ref, kind, access)
+}
+
+func (s *Snapshot) read(ctx context.Context, ref Ref, kind string, access Access) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -106,6 +122,9 @@ func (s *Snapshot) Read(ctx context.Context, ref Ref, access Access) ([]byte, er
 		binding, err := s.find(ctx, dir, reader, ref.EntryID)
 		if err != nil {
 			return err
+		}
+		if kind != "" && binding.entry.Type != kind {
+			return ErrNotFound
 		}
 		payload, err := s.readPayload(ctx, dir, binding)
 		if err != nil {

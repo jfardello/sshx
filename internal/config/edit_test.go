@@ -64,11 +64,11 @@ func TestEditUserPath(t *testing.T) {
 func TestEditAllKeysAndSettings(t *testing.T) {
 	keys := []string{
 		"credential-backend", "secret-collection", "gopass-prefix", "verbose", "options",
-		"agent.verbose", "agent.cache-ttl", "agent.prompt-helper", "agent.allow-forwarding",
+		"age.store", "age.identity-files", "agent.verbose", "agent.cache-ttl", "agent.prompt-helper", "agent.allow-forwarding",
 		"agent.allow-key-mutations", "agent.socket", "agent.state-file",
 		"ssh.ui", "ssh.prompt-helper",
 	}
-	values := []string{"gopass", "", "prefix/", "false", "true", "false", "90s", "/helper", "false", "true", "", "/state", "shell", "/ssh-helper"}
+	values := []string{"gopass", "", "prefix/", "false", "true", "/store", "/identity", "false", "90s", "/helper", "false", "true", "", "/state", "shell", "/ssh-helper"}
 	name := editTestPath(t)
 	stored, err := Settings(name, false)
 	if err != nil || len(stored) != 0 {
@@ -81,6 +81,8 @@ func TestEditAllKeysAndSettings(t *testing.T) {
 	for i, key := range keys {
 		want := ""
 		switch key {
+		case "age.identity-files":
+			want = "[]"
 		case "credential-backend":
 			want = "auto"
 		case "verbose", "agent.verbose", "agent.allow-forwarding", "agent.allow-key-mutations":
@@ -107,6 +109,9 @@ func TestEditAllKeysAndSettings(t *testing.T) {
 	}
 	for i, key := range keys {
 		want := values[i]
+		if key == "age.identity-files" {
+			want = `["/identity"]`
+		}
 		if key == "agent.cache-ttl" {
 			want = "1m30s"
 		}

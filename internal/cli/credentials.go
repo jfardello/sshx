@@ -38,7 +38,7 @@ Secret values and complete attribute maps are never requested or displayed.`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
-	cmd.Flags().Var(&singleStringValue{value: &backendValue}, "credential-backend", "credential backend: auto, secret-service, or gopass")
+	cmd.Flags().Var(&singleStringValue{value: &backendValue}, "credential-backend", "credential backend: auto, secret-service, gopass, or age")
 	cmd.Flags().Var(&singleStringValue{value: &collection}, "secret-collection", "limit Secret Service lookup (empty clears the configured collection)")
 	cmd.Flags().Var(&singleStringValue{value: &prefix}, "gopass-prefix", "limit gopass lookup (empty clears the configured prefix)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -71,13 +71,7 @@ Secret values and complete attribute maps are never requested or displayed.`,
 }
 
 func executeCredentialList(query string, options commandOptions, deps dependencies) (returnErr error) {
-	selection, err := selectCredentialStore(
-		options.credentialBackend,
-		dependencyGOOS(deps),
-		deps.gopassStore,
-		deps.secretServiceStore,
-		dependencyContext(deps),
-	)
+	selection, err := selectCredentialStore(options, deps)
 	if err != nil {
 		return fmt.Errorf("could not select credential backend: %w", err)
 	}
@@ -105,6 +99,14 @@ func executeCredentialList(query string, options commandOptions, deps dependenci
 	return nil
 }
 
+// The age collection holds a stable store ID used only for exact reads.
+func displayCollection(ref credentialRef) string {
+	if ref.Backend == credentialBackendAge {
+		return ""
+	}
+	return ref.Collection
+}
+
 func writeCredentialList(output io.Writer, credentials []credentialRef) error {
 	if output == nil {
 		output = io.Discard
@@ -119,7 +121,7 @@ func writeCredentialList(output io.Writer, credentials []credentialRef) error {
 	for _, credential := range credentials {
 		rows = append(rows, row{
 			backend:    safeCredentialField(string(credential.Backend)),
-			collection: safeCredentialField(credential.Collection),
+			collection: safeCredentialField(displayCollection(credential)),
 			label:      safeCredentialField(credential.Label),
 			target:     safeCredentialField(credential.Target),
 		})

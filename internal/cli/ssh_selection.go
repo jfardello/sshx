@@ -31,7 +31,7 @@ func chooseSSHCredential(opts commandOptions, candidates []credentialRef, deps d
 	if opts.ui == "desktop" {
 		displays := make([]promptprotocol.SelectionDisplay, len(candidates))
 		for i, ref := range candidates {
-			label, collection := ref.Label, ref.Collection
+			label, collection := ref.Label, displayCollection(ref)
 			if ref.Backend == credentialBackendGopass {
 				if label == "" {
 					label = path.Base(ref.ID)
@@ -97,7 +97,7 @@ func selectionMenu(candidates []credentialRef) (string, error) {
 		if label == "" {
 			label = path.Base(candidate.ID)
 		}
-		collection := candidate.Collection
+		collection := displayCollection(candidate)
 		if candidate.Backend == credentialBackendGopass {
 			label = path.Base(label)
 			collection = ""

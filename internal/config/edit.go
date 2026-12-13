@@ -3,11 +3,13 @@ package config
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +41,7 @@ type Setting struct {
 
 var settingKeys = []string{
 	"credential-backend", "secret-collection", "gopass-prefix", "verbose", "options",
+	"age.store", "age.identity-files",
 	"agent.verbose", "agent.cache-ttl", "agent.prompt-helper", "agent.allow-forwarding",
 	"agent.allow-key-mutations", "agent.socket", "agent.state-file",
 	"ssh.ui", "ssh.prompt-helper",
@@ -92,6 +95,13 @@ func settingsFor(values Overrides, effective bool) []Setting {
 	str("gopass-prefix", values.GopassPrefix, "")
 	boolean("verbose", values.Verbose)
 	str("options", values.Options, "")
+	age := AgeOverrides{}
+	if values.Age != nil {
+		age = *values.Age
+	}
+	str("age.store", age.Store, "")
+	paths, _ := json.Marshal(append([]string{}, age.IdentityFiles...))
+	add("age.identity-files", string(paths), age.IdentityFiles != nil)
 	agent := AgentOverrides{}
 	if values.Agent != nil {
 		agent = *values.Agent
@@ -116,7 +126,11 @@ func settingsFor(values Overrides, effective bool) []Setting {
 	return result
 }
 
-func settingNode(key, value string) (*yaml.Node, error) {
+func settingNode(key string, values ...string) (*yaml.Node, error) {
+	if len(values) == 0 || key != "age.identity-files" && len(values) != 1 {
+		return nil, fmt.Errorf("wrong number of values for %s: %w", key, fileupdate.ErrInvalid)
+	}
+	value := values[0]
 	tag := "!!str"
 	switch key {
 	case "verbose", "agent.verbose", "agent.allow-forwarding", "agent.allow-key-mutations":
@@ -132,6 +146,12 @@ func settingNode(key, value string) (*yaml.Node, error) {
 		value = ttl.String()
 	}
 	node := &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
+	if key == "age.identity-files" {
+		node = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for _, v := range values {
+			node.Content = append(node.Content, stringNode(v))
+		}
+	}
 	root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	mapping, leaf := editMapping(root, key, true)
 	mapping.Content = append(mapping.Content, stringNode(leaf), node)
@@ -150,12 +170,12 @@ func stringNode(value string) *yaml.Node {
 }
 
 // Set validates the CLI value before starting a filesystem transaction.
-func Set(ctx context.Context, name, key, value string) (fileupdate.Publication, error) {
+func Set(ctx context.Context, name, key string, values ...string) (fileupdate.Publication, error) {
 	key, err := NormalizeKey(key)
 	if err != nil {
 		return fileupdate.Unchanged, err
 	}
-	node, err := settingNode(key, value)
+	node, err := settingNode(key, values...)
 	if err != nil {
 		return fileupdate.Unchanged, err
 	}
@@ -187,6 +207,21 @@ func editMapping(root *yaml.Node, key string, create bool) (*yaml.Node, string) 
 	mapping := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	root.Content = append(root.Content, stringNode(section), mapping)
 	return mapping, leaf
+}
+
+func nodeComments(nodes ...*yaml.Node) []string {
+	var comments []string
+	for _, node := range nodes {
+		for _, comment := range []string{node.HeadComment, node.LineComment, node.FootComment} {
+			if comment != "" {
+				comments = append(comments, comment)
+			}
+		}
+		if node.Kind == yaml.SequenceNode {
+			comments = append(comments, nodeComments(node.Content...)...)
+		}
+	}
+	return comments
 }
 
 func editSetting(ctx context.Context, name, key string, replacement *yaml.Node) (fileupdate.Publication, error) {
@@ -228,15 +263,7 @@ func editSetting(ctx context.Context, name, key string, replacement *yaml.Node) 
 			if index < 0 {
 				return nil, false, nil
 			}
-			// Keep comments from removed nodes, including on the last agent key.
-			var comments []string
-			for _, node := range mapping.Content[index : index+2] {
-				for _, comment := range []string{node.HeadComment, node.LineComment, node.FootComment} {
-					if comment != "" {
-						comments = append(comments, comment)
-					}
-				}
-			}
+			comments := nodeComments(mapping.Content[index : index+2]...)
 			mapping.Content = append(mapping.Content[:index], mapping.Content[index+2:]...)
 			if len(mapping.Content) == 0 {
 				// yaml's block emitter places an empty map at column zero when
@@ -263,9 +290,29 @@ func editSetting(ctx context.Context, name, key string, replacement *yaml.Node) 
 				mapping.FootComment = strings.Join(append(comments, mapping.FootComment), "\n")
 			}
 		} else if index >= 0 {
-			// Mutate the scalar in place so its comments and quoting survive.
+			// Keep comments and formatting on the existing node.
 			old := mapping.Content[index+1]
-			old.Tag, old.Value = replacement.Tag, replacement.Value
+			if old.Kind == yaml.SequenceNode {
+				if slices.EqualFunc(old.Content, replacement.Content, func(a, b *yaml.Node) bool { return a.Value == b.Value }) {
+					return nil, false, nil
+				}
+				// Keep comments and quoting with retained paths, even when reordered.
+				var removed []string
+				for _, item := range old.Content {
+					i := slices.IndexFunc(replacement.Content, func(n *yaml.Node) bool { return n.Value == item.Value })
+					if i >= 0 {
+						replacement.Content[i] = item
+					} else {
+						removed = append(removed, nodeComments(item)...)
+					}
+				}
+				if len(removed) > 0 {
+					old.HeadComment = strings.Join(append(removed, old.HeadComment), "\n")
+				}
+				old.Content = replacement.Content
+			} else {
+				old.Tag, old.Value = replacement.Tag, replacement.Value
+			}
 		} else {
 			mapping.Content = append(mapping.Content, stringNode(leaf), replacement)
 		}

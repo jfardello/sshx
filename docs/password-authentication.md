@@ -149,6 +149,12 @@ prefix is prepended, so `servers/alice@server.example` under
 `infrastructure/production` resolves to
 `infrastructure/production/servers/alice@server.example`.
 
+With an [explicit age store](configuration.md#existing-age-store), discovery
+reads accessible encrypted catalogs. It matches `sshx.secret` entries by
+`sshx.target`, then logical path, then partial target or path. The destination
+comes from encrypted metadata. Only the selected payload is opened, using
+the store and entry IDs from the same snapshot.
+
 ## SCP transfers
 
 An operand beginning with `:` expands to the destination resolved from the

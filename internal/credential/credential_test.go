@@ -11,7 +11,7 @@ func TestSelectCredentialStoreUsesExplicitGopass(t *testing.T) {
 	gopass := &recordingStore{}
 	secretServiceCalls := 0
 
-	store, err := selectCredentialStore(
+	store, err := Select(context.Background(),
 		credentialBackendGopass,
 		"linux",
 		gopass,
@@ -19,6 +19,7 @@ func TestSelectCredentialStoreUsesExplicitGopass(t *testing.T) {
 			secretServiceCalls++
 			return &recordingStore{}, nil
 		},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -35,13 +36,14 @@ func TestSelectCredentialStoreUsesAvailableSecretService(t *testing.T) {
 	gopass := &recordingStore{}
 	secretService := &recordingStore{}
 
-	store, err := selectCredentialStore(
+	store, err := Select(context.Background(),
 		credentialBackendAuto,
 		"linux",
 		gopass,
 		func(context.Context) (credentialStore, error) {
 			return secretService, nil
 		},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +57,7 @@ func TestSelectCredentialStoreAutoUsesGopassOffLinux(t *testing.T) {
 	gopass := &recordingStore{}
 	providerCalls := 0
 
-	store, err := selectCredentialStore(
+	store, err := Select(context.Background(),
 		credentialBackendAuto,
 		"darwin",
 		gopass,
@@ -63,6 +65,7 @@ func TestSelectCredentialStoreAutoUsesGopassOffLinux(t *testing.T) {
 			providerCalls++
 			return &recordingStore{}, nil
 		},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +82,7 @@ func TestSelectCredentialStoreExplicitSecretServiceIgnoresAutoPlatformPolicy(t *
 	secretService := &recordingStore{}
 	providerCalls := 0
 
-	store, err := selectCredentialStore(
+	store, err := Select(context.Background(),
 		credentialBackendSecretService,
 		"darwin",
 		&recordingStore{},
@@ -87,6 +90,7 @@ func TestSelectCredentialStoreExplicitSecretServiceIgnoresAutoPlatformPolicy(t *
 			providerCalls++
 			return secretService, nil
 		},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +106,7 @@ func TestSelectCredentialStoreExplicitSecretServiceIgnoresAutoPlatformPolicy(t *
 func TestSelectCredentialStoreAutoFallsBackOnlyWhenUnavailable(t *testing.T) {
 	gopass := &recordingStore{}
 
-	store, err := selectCredentialStore(
+	store, err := Select(context.Background(),
 		credentialBackendAuto,
 		"linux",
 		gopass,
@@ -112,6 +116,7 @@ func TestSelectCredentialStoreAutoFallsBackOnlyWhenUnavailable(t *testing.T) {
 				errors.New("session bus is unavailable"),
 			)
 		},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -121,13 +126,14 @@ func TestSelectCredentialStoreAutoFallsBackOnlyWhenUnavailable(t *testing.T) {
 	}
 
 	providerErr := errors.New("provider denied access")
-	store, err = selectCredentialStore(
+	store, err = Select(context.Background(),
 		credentialBackendAuto,
 		"linux",
 		gopass,
 		func(context.Context) (credentialStore, error) {
 			return nil, providerErr
 		},
+		nil,
 	)
 	if !errors.Is(err, providerErr) {
 		t.Fatalf("error = %v, want provider error", err)
@@ -138,10 +144,11 @@ func TestSelectCredentialStoreAutoFallsBackOnlyWhenUnavailable(t *testing.T) {
 }
 
 func TestSelectCredentialStoreReportsUnavailableSecretService(t *testing.T) {
-	store, err := selectCredentialStore(
+	store, err := Select(context.Background(),
 		credentialBackendSecretService,
 		"linux",
 		&recordingStore{},
+		nil,
 		nil,
 	)
 	if store.store != nil {

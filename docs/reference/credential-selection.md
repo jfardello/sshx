@@ -46,7 +46,8 @@ and closes the pipe. Executable checks and process cleanup follow the
 ```
 
 All fields shown are required and have exact, case-sensitive names and types.
-Label and target must be nonempty; backend is `gopass` or `secret-service`.
+Label and target must be nonempty. Backend is `gopass`, `secret-service` or `age`.
+Age displays the logical label and target and omits the store and entry IDs.
 Collection may be an empty string. Display values are metadata, not proof of a
 destination's identity or instructions for finding a credential. Provider IDs,
 item/object paths, gopass references, attribute maps and secrets have no wire

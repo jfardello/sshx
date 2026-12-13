@@ -11,7 +11,7 @@ sshx credentials list [query] [credential options]
 
 | Option | Default | Scope |
 | --- | --- | --- |
-| `--credential-backend auto\|secret-service\|gopass` | `auto` | Password connections and discovery |
+| `--credential-backend auto\|secret-service\|gopass\|age` | `auto` | Password connections and discovery |
 | `--secret-collection <label-or-alias>` | Empty | Secret Service password scope |
 | `--gopass-prefix <path>` | Empty | Direct gopass scope; selects gopass in auto mode |
 | `--verbose[=true\|false]` | `false` | Password connection diagnostics |
@@ -37,17 +37,18 @@ preserve SSH's exit status. See [selection](../password-authentication.md#choose
 ## Persistent configuration
 
 ```text
-sshx config [key [value]]
+sshx config [key [value...]]
 sshx config get key [--effective]
 sshx config list [--effective]
-sshx config set key value
+sshx config set key value...
 sshx config unset key
 sshx config path
 ```
 
 With no arguments, `config` lists stored settings; a key reads it, and a key/value
-pair stores it. `--effective` adds defaults and provenance to reads. Dotted agent
-keys accept hyphens or underscores. Values are printed as quoted strings. See
+pair stores it. `--effective` adds defaults and provenance to reads. Dotted keys
+accept hyphens or underscores. Pass each [age identity](../configuration.md#existing-age-store)
+as a separate argument. Lists print as JSON arrays. See
 [configuration editing](../configuration.md#inspecting-and-editing-settings) for
 validation, comment preservation, and secure publication requirements.
 

@@ -93,6 +93,7 @@ var configEditSettings = []struct{ key, value, printed, fallback string }{
 	{"gopass-prefix", "infra/production/", "infra/production/", ""},
 	{"verbose", "false", "false", "false"},
 	{"options", "-o ProxyCommand=echo 'hello world'", "-o ProxyCommand=echo 'hello world'", ""},
+	{"age.store", "/srv/store", "/srv/store", ""},
 	{"agent.verbose", "true", "true", "false"},
 	{"agent.cache-ttl", "90s", "1m30s", "0s"},
 	{"agent.prompt-helper", "/not-installed/helper", "/not-installed/helper", ""},
@@ -127,6 +128,9 @@ func TestConfigEditShorthandExplicitAndAliases(t *testing.T) {
 					}
 					fmt.Fprintf(&list, "%s = %q\n", setting.key, setting.printed)
 					fmt.Fprintf(&effective, "%s = %q\t(file)\n", setting.key, setting.printed)
+					if setting.key == "age.store" {
+						effective.WriteString("age.identity-files = []\t(default)\n")
+					}
 				}
 				configEditWant(t, list.String(), "config")
 				configEditWant(t, list.String(), "config", "list")
@@ -149,6 +153,9 @@ func TestConfigEditDefaultsAndEffectiveFlagPositions(t *testing.T) {
 	var defaults strings.Builder
 	for _, setting := range configEditSettings {
 		fmt.Fprintf(&defaults, "%s = %q\t(default)\n", setting.key, setting.fallback)
+		if setting.key == "age.store" {
+			defaults.WriteString("age.identity-files = []\t(default)\n")
+		}
 		for _, args := range [][]string{
 			{"config", setting.key}, {"config", "get", setting.key},
 		} {
@@ -430,6 +437,69 @@ func TestConfigEditNonregularFileAndAbsentUnset(t *testing.T) {
 		got, err := configEditExecute(t, args...)
 		if err == nil || got != "" {
 			t.Fatalf("directory configuration accepted: %v: stdout=%q, error=%v", args, got, err)
+		}
+	}
+}
+
+func TestAgeConfigSequence(t *testing.T) {
+	agentCLIHome(t)
+	configEditWant(t, "", "config", "set", "age.identity_files", "/keys/one file", "/keys/two")
+	configEditWant(t, "", "config", "age.store", "/repo")
+	configEditWant(t, "", "config", "set", "credential-backend", "age")
+	paths := `["/keys/one file","/keys/two"]`
+	configEditWant(t, paths+"\t(file)\n", "config", "get", "age.identity-files", "--effective")
+	configEditWant(t, "credential-backend = \"age\"\nage.store = \"/repo\"\nage.identity-files = "+paths+"\n", "config", "list")
+	for _, args := range [][]string{{"age.identity-files", "/repo/key"}, {"age.store", "/keys"}, {"age.store", "/a", "/b"}, {"age.identity-files", "relative"}, {"age.identity-files", "/foo", "/foo"}} {
+		if _, err := configEditExecute(t, append([]string{"config", "set"}, args...)...); err == nil {
+			t.Fatal("accepted", args)
+		}
+	}
+	configEditWant(t, paths+"\n", "config", "age.identity-files")
+	configEditWant(t, "", "config", "age.identity-files", "/repo-other/key", "/other")
+	configEditWant(t, `["/repo-other/key","/other"]`+"\n", "config", "age.identity-files")
+	configEditWant(t, "", "config", "unset", "age.identity-files")
+	configEditWant(t, "[]\t(default)\n", "config", "age.identity-files", "--effective")
+}
+
+func TestAgeConfigValidationAndPrecedence(t *testing.T) {
+	for _, body := range []string{
+		"store: ./repo", "store: /tmp/../repo", "store: /repo, identity-files: [/repo]",
+		"identity-files: /key", "identity-files: []", "identity-files: [true]", "identity-files: [null]", "identity-files: [../key]", "identity-files: [&a /key, *a]", "identity-files: [[/key]]",
+	} {
+		if _, err := config.Decode([]byte("age: {" + body + "}")); err == nil {
+			t.Fatal("accepted", body)
+		}
+	}
+	file := configForTest(t, "credential-backend: age\nage: {store: /repo, identity-files: [/key]}\n")
+	for _, backend := range []string{"age", "gopass", "auto"} {
+		got, err := mergeCommandOptions(file, optionOverrides{CredentialBackend: &backend}, commandOptions{})
+		if err != nil || string(got.credentialBackend) != backend || *got.age.Store != "/repo" || got.age.IdentityFiles[0] != "/key" {
+			t.Fatal(got, err)
+		}
+	}
+	prefix := "team"
+	if _, err := mergeCommandOptions(file, optionOverrides{GopassPrefix: &prefix}, commandOptions{}); err == nil {
+		t.Fatal("age accepted gopass scope")
+	}
+}
+
+func TestAgeSequenceComments(t *testing.T) {
+	agentCLIHome(t)
+	name := configEditPath(t)
+	initial := "age:\n  identity-files:\n    - /a # first\n    - /b # second\n"
+	configEditWrite(t, name, initial)
+	configEditWant(t, "", "config", "age.identity-files", "/a", "/b")
+	if configEditRead(t, name) != initial {
+		t.Fatal("no-op rewrote sequence")
+	}
+	configEditWant(t, "", "config", "age.identity-files", "/b", "/c")
+	for _, action := range []string{"replace", "unset"} {
+		if action == "unset" {
+			configEditWant(t, "", "config", "unset", "age.identity-files")
+		}
+		data := configEditRead(t, name)
+		if !strings.Contains(data, "# first") || !strings.Contains(data, "# second") {
+			t.Fatalf("%s lost comments: %s", action, data)
 		}
 	}
 }

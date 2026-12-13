@@ -11,12 +11,14 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/jfardello/sshx/internal/config"
 	"github.com/jfardello/sshx/internal/credential"
 	"github.com/jfardello/sshx/internal/promptprotocol"
 	"github.com/spf13/cobra"
 )
 
 type commandOptions struct {
+	age                  config.AgeOverrides
 	target               string
 	credentialBackend    credentialBackend
 	credentialBackendSet bool
@@ -157,7 +159,7 @@ func addPassthroughFlag(cmd *cobra.Command, program string) {
 		cmd.Flags().String("prompt-helper", "", "SSH desktop helper absolute path (independent of agent helper)")
 	}
 	cmd.Flags().StringP("options", "x", "", strings.ToLower(program)+" options separated by spaces")
-	cmd.Flags().String("credential-backend", "auto", "credential backend: auto, secret-service, or gopass")
+	cmd.Flags().String("credential-backend", "auto", "credential backend: auto, secret-service, gopass, or age")
 	cmd.Flags().String("secret-collection", "", "limit Secret Service lookup (empty clears the configured collection)")
 	cmd.Flags().String("gopass-prefix", "", "limit gopass lookup (empty clears the configured prefix)")
 	cmd.Flags().Bool("verbose", false, "log the selected credential identity (--verbose=false disables)")
@@ -179,13 +181,7 @@ func executeSSH(args []string, deps dependencies) (returnErr error) {
 		}
 	}
 
-	selection, err := selectCredentialStore(
-		opts.credentialBackend,
-		dependencyGOOS(deps),
-		deps.gopassStore,
-		deps.secretServiceStore,
-		dependencyContext(deps),
-	)
+	selection, err := selectCredentialStore(opts, deps)
 	if err != nil {
 		return fmt.Errorf("could not select credential backend: %w", err)
 	}
@@ -226,13 +222,7 @@ func executeSCP(args []string, deps dependencies) (returnErr error) {
 		return fmt.Errorf("scp requires exactly one source and one destination")
 	}
 
-	selection, err := selectCredentialStore(
-		opts.credentialBackend,
-		dependencyGOOS(deps),
-		deps.gopassStore,
-		deps.secretServiceStore,
-		dependencyContext(deps),
-	)
+	selection, err := selectCredentialStore(opts, deps)
 	if err != nil {
 		return fmt.Errorf("could not select credential backend: %w", err)
 	}
@@ -360,6 +350,9 @@ func resolveCredential(opts commandOptions, selection selectedCredentialStore, d
 				location,
 			)
 		}
+		if selection.backend == credentialBackendAge {
+			return credentialRef{}, false, errors.New("no matching credential in the age store")
+		}
 		location := "the gopass tree"
 		if opts.gopassPrefix != "" {
 			location = fmt.Sprintf("gopass path %q", opts.gopassPrefix)
@@ -399,7 +392,7 @@ func logSelectedCredential(credential credentialRef, verbose bool, stderr io.Wri
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	_, _ = fmt.Fprintf(stderr, "sshx: using secret-service credential %q\n", credentialIdentity(credential))
+	_, _ = fmt.Fprintf(stderr, "sshx: using %s credential %q\n", credential.Backend, credentialIdentity(credential))
 }
 
 func logSelectedEntry(entry string, verbose bool, stderr io.Writer) {
@@ -504,6 +497,9 @@ func parseCommandOverrides(args []string) (commandOptions, optionOverrides, erro
 }
 
 func finalizeCommandOptions(result commandOptions) (commandOptions, error) {
+	if result.credentialBackend == credentialBackendAge && (result.gopassPrefix != "" || result.secretCollection != "") {
+		return commandOptions{}, errors.New("the age backend cannot use --gopass-prefix or --secret-collection")
+	}
 	if result.gopassPrefix != "" && result.credentialBackend == credentialBackendSecretService {
 		return commandOptions{}, fmt.Errorf("--gopass-prefix cannot be used with the secret-service backend")
 	}
