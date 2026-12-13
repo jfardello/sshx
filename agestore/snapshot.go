@@ -14,6 +14,7 @@ import (
 // operation. A manifest replacement makes the snapshot stale.
 type Snapshot struct {
 	store         *Store
+	trust         trustState
 	manifest      Manifest
 	policy        *CreationPolicy
 	rootInfo      os.FileInfo
@@ -77,6 +78,10 @@ func (s *Snapshot) openCurrent(ctx context.Context) (*securefile.StoreDir, error
 	info, err := dir.Stat()
 	if err != nil {
 		return fail(ErrIO)
+	}
+	trust, err := s.store.readTrust(ctx)
+	if err != nil || trust.revision != s.trust.revision {
+		return fail(err)
 	}
 	if !os.SameFile(s.rootInfo, info) {
 		return fail(nil)

@@ -24,8 +24,9 @@ func (s *Snapshot) Unreferenced(ctx context.Context, access Access) (Orphans, er
 		live[group.Catalog.ID] = true
 	}
 	err := s.withReader(ctx, access, func(dir *securefile.StoreDir, reader *objectReader) error {
-		skipped, err := s.scanCatalogs(ctx, dir, reader, func(binding entryBinding) {
+		skipped, err := s.scanCatalogs(ctx, dir, reader, func(binding entryBinding) error {
 			live[binding.entry.Payload.ID] = true
+			return nil
 		})
 		if err != nil {
 			return err
@@ -41,8 +42,12 @@ func (s *Snapshot) Unreferenced(ctx context.Context, access Access) (Orphans, er
 	if err != nil {
 		return Orphans{}, err
 	}
+	return s.orphans(ctx, live)
+}
+
+func (s *Snapshot) orphans(ctx context.Context, live map[ID]bool) (Orphans, error) {
 	var report Orphans
-	err = s.Complete(ctx, func() error {
+	err := s.Complete(ctx, func() error {
 		dir, err := securefile.OpenStore(s.store.root)
 		if err != nil {
 			return storeFileError(err)

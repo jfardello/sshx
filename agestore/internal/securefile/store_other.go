@@ -26,3 +26,5 @@ func (*StoreDir) VisitNames(context.Context, string, func(string) error) error {
 func (*StoreDir) Publish(context.Context, string, string, []byte, bool, Stage, func() error) (bool, error) {
 	return false, ErrUnsupported
 }
+
+func OpenTrust(string, string) (*StoreDir, error) { return nil, ErrUnsupported }

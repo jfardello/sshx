@@ -29,6 +29,9 @@ type PolicyPin struct {
 // InspectPolicy so a caller can review the public policy before accepting it.
 type Options struct {
 	AcceptedPolicy PolicyPin
+	// TrustDir is an existing, owner-only directory outside the shared
+	// store. Choose either this directory or an explicit AcceptedPolicy.
+	TrustDir string
 }
 
 // PolicyReview describes the current public policy. Review does not establish
@@ -36,14 +39,22 @@ type Options struct {
 type PolicyReview struct {
 	Pin    PolicyPin
 	Policy Policy
+	// Previous is the last locally accepted policy, if available.
+	Previous       *Policy
+	PreviousDigest Digest
+	Changed        bool
+	// revision prevents a stale review overwriting newer local acceptance.
+	revision Digest
 }
 
 // Store is a handle to an age store directory. It holds no open
 // files or unlocked identities.
 type Store struct {
-	root  string
-	pin   PolicyPin
-	stage securefile.Stage
+	root     string
+	id       ID
+	trustDir string
+	pin      PolicyPin
+	stage    securefile.Stage
 }
 
 // Open checks the manifest of a store at a clean absolute path. Policy
@@ -65,10 +76,15 @@ func Open(ctx context.Context, root string, opts Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := decodeFormat(ctx, data, validateManifest); err != nil {
+	manifest, err := decodeFormat(ctx, data, validateManifest)
+	if err != nil {
 		return nil, err
 	}
-	return &Store{root: root, pin: pin}, nil
+	store := &Store{root: root, id: manifest.StoreID, pin: pin, trustDir: opts.TrustDir}
+	if err := store.validateTrustDir(); err != nil {
+		return nil, err
+	}
+	return store, nil
 }
 
 // InspectPolicy returns a detached copy of the active public policy for review.
@@ -77,7 +93,7 @@ func (s *Store) InspectPolicy(ctx context.Context) (PolicyReview, error) {
 	if err != nil {
 		return PolicyReview{}, err
 	}
-	return PolicyReview{Pin: snapshot.policyPin(), Policy: snapshot.policy.Policy()}, nil
+	return snapshot.review(), nil
 }
 
 // Snapshot pins a manifest and the accepted policy for exact reads.
@@ -89,7 +105,7 @@ func (s *Store) capture(ctx context.Context, requirePin bool) (*Snapshot, error)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if requirePin && s.pin == (PolicyPin{}) {
+	if requirePin && s.trustDir == "" && s.pin == (PolicyPin{}) {
 		return nil, ErrUntrusted
 	}
 	dir, err := securefile.OpenStore(s.root)
@@ -110,7 +126,7 @@ func (s *Store) capture(ctx context.Context, requirePin bool) (*Snapshot, error)
 	if err != nil {
 		return nil, err
 	}
-	if requirePin && manifest.StoreID != s.pin.StoreID {
+	if manifest.StoreID != s.id || requirePin && s.trustDir == "" && manifest.StoreID != s.pin.StoreID {
 		return nil, ErrUntrusted
 	}
 	policyBytes, err := readReferenced(ctx, dir, policyDir, policyName(manifest.Policy.ID), manifest.Policy, MaxPolicyBytes)
@@ -125,7 +141,11 @@ func (s *Store) capture(ctx context.Context, requirePin bool) (*Snapshot, error)
 		store: s, manifest: manifest, policy: policy, rootInfo: rootInfo,
 		manifestInfo: manifestInfo, manifestBytes: data,
 	}
-	if requirePin && snapshot.policyPin() != s.pin {
+	snapshot.trust, err = s.readTrust(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if requirePin && snapshot.policyPin() != snapshot.trust.pin {
 		return nil, ErrUntrusted
 	}
 	if err := snapshot.bindRules(); err != nil {
@@ -188,7 +208,14 @@ func readReferenced(ctx context.Context, dir *securefile.StoreDir, directory, na
 		return nil, errors.Join(ErrIntegrity, reason)
 	}
 	defer file.Close()
-	return readObject(ctx, file, max, ref.Hash)
+	info, err := file.Stat()
+	if err != nil || info.Size() < 0 {
+		return nil, ErrIO
+	}
+	if info.Size() > int64(max) {
+		return nil, ErrTooLarge
+	}
+	return readObject(ctx, file, int(info.Size()), ref.Hash)
 }
 
 func storeFileError(err error) error {

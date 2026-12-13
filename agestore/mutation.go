@@ -9,8 +9,8 @@ import (
 )
 
 // Init creates a new store with an empty encrypted catalog for each rule.
-// The parent must exist. Review the returned policy and reopen with its
-// accepted pin before accessing entries. Inspect State even on error.
+// The parent must exist. Review and accept the returned policy
+// before accessing entries. Inspect State even on error.
 func Init(ctx context.Context, root string, policy Policy, opts Options) (*Store, MutationResult, PolicyReview, error) {
 	if opts.AcceptedPolicy != (PolicyPin{}) {
 		return nil, MutationResult{}, PolicyReview{}, ErrUntrusted
@@ -19,8 +19,11 @@ func Init(ctx context.Context, root string, policy Policy, opts Options) (*Store
 	if err != nil {
 		return nil, MutationResult{}, PolicyReview{}, err
 	}
-	store := &Store{root: root}
-	tx := transaction{store: store, next: Manifest{Version: Version, StoreID: NewID(), Generation: NewID()}}
+	store := &Store{root: root, id: NewID(), trustDir: opts.TrustDir}
+	if err := store.validateTrustDir(); err != nil {
+		return nil, MutationResult{}, PolicyReview{}, err
+	}
+	tx := transaction{store: store, next: Manifest{Version: Version, StoreID: store.id, Generation: NewID()}}
 	tx.next.Policy = tx.stage(policyDir, compiled.Canonical())
 	for _, rule := range compiled.rules {
 		placement := rule.placement

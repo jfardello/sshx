@@ -153,15 +153,11 @@ func (o *objectReader) decrypt(ctx context.Context, ciphertext []byte, plainLimi
 		return nil, nil, ErrIntegrity
 	}
 	var unavailable error
-	for i, source := range o.access.Identities {
+	for i := range o.access.Identities {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		attempt := &o.sources[i]
-		if !attempt.loaded {
-			attempt.key, attempt.err = loadIdentity(ctx, o.access.StoreRoot, source, o.access.Unlock)
-			attempt.loaded = true
-		}
+		attempt := o.load(ctx, i)
 		if errors.Is(attempt.err, ErrLocked) || errors.Is(attempt.err, ErrPassphrase) {
 			unavailable = errors.Join(unavailable, attempt.err)
 			continue
@@ -202,4 +198,13 @@ func readObject(ctx context.Context, r io.Reader, max int, digest Digest) ([]byt
 		return nil, ErrIntegrity
 	}
 	return ciphertext, nil
+}
+
+func (o *objectReader) load(ctx context.Context, i int) *identityAttempt {
+	attempt := &o.sources[i]
+	if !attempt.loaded {
+		attempt.key, attempt.err = loadIdentity(ctx, o.access.StoreRoot, o.access.Identities[i], o.access.Unlock)
+		attempt.loaded = true
+	}
+	return attempt
 }

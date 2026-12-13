@@ -18,17 +18,45 @@
 // immutable public policies, and objects/<id>.age for immutable armored
 // catalogs and payloads. Each object name uses a fresh opaque ID.
 // Policy can be inspected without identities. Opening a snapshot for reads
-// requires an explicit policy pin for that store ID. Snapshot.List decrypts
+// requires a locally accepted policy for that store ID. Snapshot.List decrypts
 // catalogs for metadata, and Snapshot.Read resolves an exact Ref and
 // authenticates its payload. Both recheck snapshot validity before returning.
 // Linux and macOS support secure on-disk reads.
 //
 // Hashes and authenticated envelopes detect substitution against trusted
 // references. They do not authenticate the writer or prove the complete set of
-// recipients. Callers manage policy acceptance outside the shared store.
+// recipients. Store.Check authenticates accessible catalogs and payloads and
+// reports inaccessible groups separately. Only complete checks classify orphans.
+//
+// # Local policy trust
+//
+// Set Options.TrustDir to an existing private directory (0700) outside the
+// repository. Keep it local across updates. A store ID selects one acceptance
+// record, shared by clones with that ID. Alternatively, supply AcceptedPolicy
+// when the application manages its own immutable pin.
+//
+// InspectPolicy returns the current policy and the previous local version for
+// review. Verify the store ID, administrators, rule order and recipients using
+// a trusted source before calling AcceptPolicy. Acceptance records the reviewed
+// canonical digest. It provides neither signed authorship nor rollback protection.
+// Reinspect after a conflict. Treat ErrTrustDurability as a visible local
+// acceptance whose final directory sync failed.
+//
+// # Changing access
+//
+// ApplyPolicy requires a current administrator identity. It re-encrypts affected
+// objects and publishes a new manifest. Inspect its result and review the new
+// policy before separately accepting it. Other clones must also review changes.
+// A failed local acceptance leaves the published generation in place.
+//
+// A removed recipient may retain plaintext, old ciphertext or Git history.
+// Rotate exposed passwords and tokens. Revoke affected SSH keys on remote
+// systems and replace them with fresh keys. Re-encryption cannot revoke copies
+// of old secrets. Treat staged ciphertext as visible to its intended recipients
+// even if a filesystem failure prevents final manifest publication.
 //
 // Init creates a store below an existing parent and returns its policy for
-// explicit review. Open with the accepted pin to use Put, Delete or DeletePath.
+// explicit review. With TrustDir, call AcceptPolicy on the returned store.
 // Writers prepare encryption before taking manifest.json.lock. They fail fast
 // with ErrBusy on contention or ErrConflict if the starting snapshot changed.
 // Check MutationResult.State even on error. PublishedDurabilityUncertain means

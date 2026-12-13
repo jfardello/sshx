@@ -13,6 +13,7 @@ import (
 type StoreDir struct {
 	dir   *os.File
 	owner uint32
+	trust bool
 }
 
 func OpenStore(root string) (*StoreDir, error) {
@@ -65,7 +66,7 @@ func (s *StoreDir) check(fd int, kind uint32) error {
 		return ErrIO
 	}
 	if uint32(info.Mode)&unix.S_IFMT != kind || info.Uid != s.owner || info.Mode&0022 != 0 ||
-		kind == unix.S_IFREG && info.Nlink != 1 || !safeACL(fd) {
+		s.trust && info.Mode&0077 != 0 || kind == unix.S_IFREG && info.Nlink != 1 || !safeACL(fd) {
 		return ErrUnsafe
 	}
 	return nil
@@ -73,4 +74,29 @@ func (s *StoreDir) check(fd int, kind uint32) error {
 
 func component(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00")
+}
+
+// OpenTrust requires a dedicated private directory outside the shared store.
+// Compare opened ancestors as well as paths to reject filesystem aliases.
+func OpenTrust(root, path string) (*StoreDir, error) {
+	if !cleanAbsolute(root) || !cleanAbsolute(path) || path == "/" || root == "/" ||
+		root == path || strings.HasPrefix(path, root+"/") || strings.HasPrefix(root, path+"/") {
+		return nil, ErrUnsafe
+	}
+	storeFD, excluded, err := walk(root, true, nil)
+	if err != nil {
+		return nil, err
+	}
+	if storeFD >= 0 {
+		unix.Close(storeFD)
+	}
+	fd, st, err := walk(path, false, excluded)
+	if err != nil {
+		return nil, err
+	}
+	if st.Uid != uint32(os.Geteuid()) || st.Mode&0077 != 0 {
+		unix.Close(fd)
+		return nil, ErrUnsafe
+	}
+	return &StoreDir{dir: os.NewFile(uintptr(fd), path), owner: st.Uid, trust: true}, nil
 }

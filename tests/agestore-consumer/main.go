@@ -44,7 +44,11 @@ func run(ctx context.Context) error {
 		Admins:  []string{admin},
 		Rules:   []agestore.Rule{{ID: "notes", Path: "^notes/", Recipients: []string{reader}}},
 	}
-	_, initResult, review, err := agestore.Init(ctx, root, policy, agestore.Options{})
+	options := agestore.Options{TrustDir: filepath.Join(dir, "trust")}
+	if err := os.Mkdir(options.TrustDir, 0700); err != nil {
+		return err
+	}
+	store, initResult, review, err := agestore.Init(ctx, root, policy, options)
 	if err != nil {
 		return err
 	}
@@ -59,7 +63,10 @@ func run(ctx context.Context) error {
 	if review.Pin.Digest != expected.Digest() {
 		return errors.New("unexpected initial policy")
 	}
-	store, err := agestore.Open(ctx, root, agestore.Options{AcceptedPolicy: review.Pin})
+	if err := store.AcceptPolicy(ctx, review); err != nil {
+		return err
+	}
+	store, err = agestore.Open(ctx, root, options)
 	if err != nil {
 		return err
 	}
@@ -119,6 +126,36 @@ func run(ctx context.Context) error {
 	if !bytes.Equal(data, replacement) {
 		return errors.New("replacement did not reach the administrator")
 	}
+	// Removing the reader changes both the catalog and payload recipients.
+	policy.Rules[0].Recipients = nil
+	_, change, err := store.ApplyPolicy(ctx, policy, adminAccess)
+	if err != nil {
+		return err
+	}
+	expected, err = agestore.CompilePolicy(ctx, policy)
+	if err != nil {
+		return err
+	}
+	if !change.Changed || change.Pin.Digest != expected.Digest() || change.PreviousDigest != review.Pin.Digest {
+		return errors.New("unexpected policy change")
+	}
+	if err := store.AcceptPolicy(ctx, change); err != nil {
+		return err
+	}
+	report, err := store.Check(ctx, access)
+	if err != nil {
+		return err
+	}
+	if report.InaccessibleGroups != 1 || report.CheckedPayloads != 0 {
+		return errors.New("removed reader retained access")
+	}
+	report, err = store.Check(ctx, adminAccess)
+	if err != nil {
+		return err
+	}
+	if report.CheckedPayloads != 1 || report.InaccessibleGroups != 0 {
+		return errors.New("administrator could not check the migrated entry")
+	}
 	if _, err := store.Delete(ctx, ref, adminAccess); err != nil {
 		return err
 	}
@@ -126,7 +163,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	list, err = current.List(ctx, access)
+	list, err = current.List(ctx, adminAccess)
 	if err != nil {
 		return err
 	}

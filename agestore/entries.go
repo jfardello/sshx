@@ -32,12 +32,13 @@ type Listing struct {
 func (s *Snapshot) List(ctx context.Context, access Access) (Listing, error) {
 	var listing Listing
 	err := s.withReader(ctx, access, func(dir *securefile.StoreDir, reader *objectReader) error {
-		skipped, err := s.scanCatalogs(ctx, dir, reader, func(binding entryBinding) {
+		skipped, err := s.scanCatalogs(ctx, dir, reader, func(binding entryBinding) error {
 			entry := binding.entry
 			listing.Entries = append(listing.Entries, EntryInfo{
 				Ref:  Ref{StoreID: s.StoreID(), EntryID: entry.ID},
 				Path: entry.Path, Type: entry.Type, Metadata: entry.Metadata,
 			})
+			return nil
 		})
 		listing.InaccessibleGroups = skipped.count
 		if err == nil {
@@ -106,33 +107,9 @@ func (s *Snapshot) Read(ctx context.Context, ref Ref, access Access) ([]byte, er
 		if err != nil {
 			return err
 		}
-		object := binding.entry.Payload
-		ciphertext, err := readReferenced(ctx, dir, objectDir, objectName(object.ID), object, MaxArmoredPayload)
+		payload, err := s.readPayload(ctx, dir, binding)
 		if err != nil {
 			return err
-		}
-		raw, err := decodeObjectArmor(ctx, ciphertext)
-		if err != nil {
-			return err
-		}
-		data, err := decryptWithKey(ctx, raw, binding.key, MaxEnvelopeBytes)
-		if errors.Is(err, agecrypto.ErrNoMatch) {
-			// A recipient of the catalog should also be able to decrypt
-			// its payload. Reuse the same key without asking again.
-			return ErrIntegrity
-		}
-		if err != nil {
-			return err
-		}
-		defer clear(data)
-		payload, err := decodePayload(ctx, data)
-		if err != nil {
-			return errors.Join(ErrIntegrity, err)
-		}
-		if payload.StoreID != s.StoreID() || payload.GroupID != binding.group ||
-			payload.RecipientDigest != binding.digest || !payload.matchesEntry(binding.entry) {
-			clear(payload.Data)
-			return ErrIntegrity
 		}
 		result = payload.Data
 		return nil
@@ -142,6 +119,38 @@ func (s *Snapshot) Read(ctx context.Context, ref Ref, access Access) ([]byte, er
 		return nil, err
 	}
 	return result, nil
+}
+
+func (s *Snapshot) readPayload(ctx context.Context, dir *securefile.StoreDir, binding entryBinding) (Payload, error) {
+	object := binding.entry.Payload
+	ciphertext, err := readReferenced(ctx, dir, objectDir, objectName(object.ID), object, MaxArmoredPayload)
+	if err != nil {
+		return Payload{}, err
+	}
+	raw, err := decodeObjectArmor(ctx, ciphertext)
+	if err != nil {
+		return Payload{}, err
+	}
+	data, err := decryptWithKey(ctx, raw, binding.key, MaxEnvelopeBytes)
+	if errors.Is(err, agecrypto.ErrNoMatch) {
+		// A recipient of the catalog should also be able to decrypt
+		// its payload. Reuse the same key without asking again.
+		return Payload{}, ErrIntegrity
+	}
+	if err != nil {
+		return Payload{}, err
+	}
+	defer clear(data)
+	payload, err := decodePayload(ctx, data)
+	if err != nil {
+		return Payload{}, errors.Join(ErrIntegrity, err)
+	}
+	if payload.StoreID != s.StoreID() || payload.GroupID != binding.group ||
+		payload.RecipientDigest != binding.digest || !payload.matchesEntry(binding.entry) {
+		clear(payload.Data)
+		return Payload{}, ErrIntegrity
+	}
+	return payload, nil
 }
 
 // withReader scopes file handles and identity attempts to a public operation.
@@ -184,10 +193,11 @@ type skippedGroups struct {
 
 func (s *Snapshot) find(ctx context.Context, dir *securefile.StoreDir, reader *objectReader, id ID) (entryBinding, error) {
 	var found entryBinding
-	skipped, err := s.scanCatalogs(ctx, dir, reader, func(binding entryBinding) {
+	skipped, err := s.scanCatalogs(ctx, dir, reader, func(binding entryBinding) error {
 		if binding.entry.ID == id {
 			found = binding
 		}
+		return nil
 	})
 	switch {
 	case err != nil:
@@ -203,7 +213,7 @@ func (s *Snapshot) find(ctx context.Context, dir *securefile.StoreDir, reader *o
 	}
 }
 
-func (s *Snapshot) scanCatalogs(ctx context.Context, dir *securefile.StoreDir, reader *objectReader, visit func(entryBinding)) (skippedGroups, error) {
+func (s *Snapshot) scanCatalogs(ctx context.Context, dir *securefile.StoreDir, reader *objectReader, visit func(entryBinding) error) (skippedGroups, error) {
 	var skipped skippedGroups
 	entryIDs := make(map[ID]bool)
 	objectIDs := map[ID]bool{s.manifest.Policy.ID: true}
@@ -236,7 +246,9 @@ func (s *Snapshot) scanCatalogs(ctx context.Context, dir *securefile.StoreDir, r
 				return skippedGroups{}, ErrIntegrity
 			}
 			entryIDs[entry.ID], objectIDs[entry.Payload.ID] = true, true
-			visit(entryBinding{entry: entry, group: catalog.GroupID, digest: catalog.RecipientDigest, key: key})
+			if err := visit(entryBinding{entry: entry, group: catalog.GroupID, digest: catalog.RecipientDigest, key: key}); err != nil {
+				return skippedGroups{}, err
+			}
 		}
 	}
 	return skipped, nil
@@ -248,10 +260,14 @@ func (s *Snapshot) readCatalog(ctx context.Context, dir *securefile.StoreDir, re
 		return Catalog{}, nil, err
 	}
 	data, key, err := reader.decrypt(ctx, ciphertext, MaxCatalogBytes)
-	if err != nil {
+	defer clear(data)
+	var recipient string
+	if key != nil {
+		recipient = key.Recipient().String()
+	}
+	if err := s.checkRecipient(group, reader, recipient, err); err != nil {
 		return Catalog{}, nil, err
 	}
-	defer clear(data)
 	catalog, err := decodeFormat(ctx, data, validateCatalog)
 	if err != nil {
 		return Catalog{}, nil, errors.Join(ErrIntegrity, err)

@@ -30,6 +30,7 @@ type stagedObject struct {
 	directory string
 	ref       ObjectRef
 	data      []byte
+	size      int
 }
 
 type transaction struct {
@@ -37,7 +38,10 @@ type transaction struct {
 	start   *Snapshot
 	next    Manifest
 	objects []stagedObject
-	ref     Ref
+	// Large migrations publish immutable objects in bounded batches.
+	staged    []ObjectRef
+	originals []ObjectRef
+	ref       Ref
 }
 
 func (o stagedObject) name() string {
@@ -49,7 +53,7 @@ func (o stagedObject) name() string {
 
 func (tx *transaction) stage(directory string, data []byte) ObjectRef {
 	ref := ObjectRef{ID: NewID(), Hash: Hash(data)}
-	tx.objects = append(tx.objects, stagedObject{directory, ref, data})
+	tx.objects = append(tx.objects, stagedObject{directory, ref, data, len(data)})
 	return ref
 }
 
@@ -95,11 +99,15 @@ func (tx *transaction) verifyStart(ctx context.Context, dir *securefile.StoreDir
 }
 
 func (tx *transaction) commit(ctx context.Context) (MutationResult, error) {
-	var result MutationResult
 	manifest, err := tx.next.Marshal()
 	if err != nil {
-		return result, err
+		return MutationResult{Unreferenced: tx.staged}, err
 	}
+	return tx.publish(ctx, manifest)
+}
+
+func (tx *transaction) publish(ctx context.Context, manifest []byte) (MutationResult, error) {
+	result := MutationResult{Unreferenced: tx.staged}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -117,6 +125,14 @@ func (tx *transaction) commit(ctx context.Context) (MutationResult, error) {
 		return result, publicationError(err)
 	}
 	defer lock.Close()
+	gate, err := tx.store.lockTrust(true)
+	if err != nil {
+		return result, err
+	}
+	defer gate.close()
+	if !gate.valid() {
+		return result, ErrConflict
+	}
 	if err := tx.verifyStart(ctx, dir, lock); err != nil {
 		return result, err
 	}
@@ -125,14 +141,20 @@ func (tx *transaction) commit(ctx context.Context) (MutationResult, error) {
 			return result, publicationError(err)
 		}
 	}
-	for _, object := range tx.objects {
+	for i := len(tx.staged); i < len(tx.objects); i++ {
+		object := &tx.objects[i]
 		written, err := dir.Publish(ctx, object.directory, object.name(), object.data, false, tx.store.stage, nil)
 		if written {
-			result.Unreferenced = append(result.Unreferenced, object.ref)
+			tx.staged = append(tx.staged, object.ref)
+			result.Unreferenced = tx.staged
+			object.data = nil
 		}
 		if err != nil {
 			return result, publicationError(err)
 		}
+	}
+	if manifest == nil {
+		return result, nil
 	}
 	validate := func() error {
 		// Reopen via the store root to catch a changed child directory or
@@ -146,10 +168,18 @@ func (tx *transaction) commit(ctx context.Context) (MutationResult, error) {
 				}
 			}
 		}
-		for _, object := range tx.objects {
-			if _, err := readReferenced(ctx, dir, object.directory, object.name(), object.ref, len(object.data)); err != nil {
+		for _, ref := range tx.originals {
+			if _, err := readReferenced(ctx, dir, objectDir, objectName(ref.ID), ref, MaxArmoredPayload); err != nil {
 				return err
 			}
+		}
+		for _, object := range tx.objects {
+			if _, err := readReferenced(ctx, dir, object.directory, object.name(), object.ref, object.size); err != nil {
+				return err
+			}
+		}
+		if !gate.valid() {
+			return ErrConflict
 		}
 		return tx.verifyStart(ctx, dir, lock)
 	}
@@ -195,8 +225,13 @@ func (s *Snapshot) Complete(ctx context.Context, use func() error) error {
 		return publicationError(err)
 	}
 	defer lock.Close()
+	gate, err := s.store.lockTrust(true)
+	if err != nil {
+		return err
+	}
+	defer gate.close()
 	check := func() error {
-		if !dir.ValidGate(lock) {
+		if !dir.ValidGate(lock) || !gate.valid() {
 			return ErrStaleSnapshot
 		}
 		return s.CheckValid(ctx)

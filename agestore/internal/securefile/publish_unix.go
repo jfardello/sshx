@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -171,10 +172,11 @@ func (s *StoreDir) VisitNames(ctx context.Context, directory string, visit func(
 }
 
 // Publish writes and syncs a private temporary file before renaming it.
-// Only the active manifest may replace an existing name. The bool records
+// Only the active manifest and private policy records may be replaced. The bool records
 // the rename even when the subsequent directory sync fails.
 func (s *StoreDir) Publish(ctx context.Context, directory, name string, data []byte, replace bool, stage Stage, validate func() error) (bool, error) {
-	if !component(name) || replace && (directory != "" || name != "manifest.json") {
+	replaceable := name == "manifest.json" && !s.trust || s.trust && strings.HasSuffix(name, ".policy")
+	if !component(name) || replace && (directory != "" || !replaceable) {
 		return false, ErrUnsafe
 	}
 	target := s
