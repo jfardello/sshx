@@ -27,7 +27,19 @@ var (
 // revocation monitors. Startup and listing never activate a provider. No fallback.
 type agentStoreOpener func(context.Context, credentialBackend) (credential.KeyStore, error)
 
+// AgeStoreOpener receives an operation-scoped unlock callback. Identity
+// numbers are one-based positions in the configured list, never file paths.
+type AgeStoreOpener func(context.Context, func(context.Context, int) ([]byte, error)) (credential.KeyStore, error)
+
+func (s *agentServer) SetAgeStoreOpener(open AgeStoreOpener) {
+	s.keys.stateMutex.Lock()
+	defer s.keys.stateMutex.Unlock()
+	s.keys.openAge = open
+	s.keys.advanceGeneration()
+}
+
 type agentKeyService struct {
+	openAge           AgeStoreOpener
 	diagnostics       atomic.Pointer[log.Logger]
 	registry          *agentRegistry
 	byBlob            map[string]registeredAgentKey

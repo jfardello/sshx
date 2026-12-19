@@ -12,10 +12,9 @@ import (
 func newConfigCommand(deps dependencies) *cobra.Command {
 	var effective bool
 	root := &cobra.Command{
-		Use:   "config [key [value]]",
+		Use:   "config [key [value...]]",
 		Short: "Inspect and edit nonsecret user configuration",
-		Long:  "Inspect and edit user configuration. With no arguments, list stored settings; with a key, get it; with a key and value, set it. Use dotted agent/ssh keys and hyphens or underscores. Values are printed as quoted strings.",
-		Args:  cobra.MaximumNArgs(2),
+		Long:  "Inspect and edit user configuration. With no arguments, list stored settings; with a key, get it; with a key and value, set it. Use dotted age/agent/ssh keys and hyphens or underscores. Pass each age.identity-files path separately. Lists print as JSON arrays.",
 	}
 	root.SetOut(deps.stdout)
 	root.SetErr(deps.stderr)
@@ -40,10 +39,14 @@ func newConfigCommand(deps dependencies) *cobra.Command {
 			if key != "" && key != setting.Key {
 				continue
 			}
+			value := fmt.Sprintf("%q", setting.Value)
+			if setting.Key == "age.identity-files" {
+				value = setting.Value
+			}
 			if key == "" {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s = %q", setting.Key, setting.Value)
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s = %s", setting.Key, value)
 			} else {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%q", setting.Value)
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s", value)
 			}
 			if err != nil {
 				return err
@@ -77,7 +80,7 @@ func newConfigCommand(deps dependencies) *cobra.Command {
 		if unset {
 			publication, err = config.Unset(cmd.Context(), name, args[0])
 		} else {
-			publication, err = config.Set(cmd.Context(), name, args[0], args[1])
+			publication, err = config.Set(cmd.Context(), name, args[0], args[1:]...)
 		}
 		if publication == fileupdate.DurabilityUncertain {
 			return fmt.Errorf("configuration was published, but durability is uncertain; do not retry automatically: %w", err)
@@ -100,7 +103,7 @@ func newConfigCommand(deps dependencies) *cobra.Command {
 	root.AddCommand(
 		&cobra.Command{Use: "get key", Short: "Show a stored value", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return read(cmd, args[0]) }},
 		&cobra.Command{Use: "list", Short: "Show stored settings", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return read(cmd, "") }},
-		&cobra.Command{Use: "set key value", Short: "Store a typed setting", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error { return write(cmd, args, false) }},
+		&cobra.Command{Use: "set key value...", Short: "Store a typed setting", Args: cobra.MinimumNArgs(2), RunE: func(cmd *cobra.Command, args []string) error { return write(cmd, args, false) }},
 		&cobra.Command{Use: "unset key", Short: "Remove a stored override", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return write(cmd, args, true) }},
 		&cobra.Command{Use: "path", Short: "Print the configuration path without reading it", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flag("effective").Changed {

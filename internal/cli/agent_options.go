@@ -9,6 +9,7 @@ import (
 )
 
 type agentOptions struct {
+	age                                         *config.AgeOverrides
 	verbose, allowForwarding, allowKeyMutations bool
 	cacheTTL                                    time.Duration
 	promptHelper, socket, stateFile             string
@@ -73,7 +74,7 @@ func configuredAgentOptions(cmd *cobra.Command, deps dependencies) (agentOptions
 	if err := config.ValidateAgent(cli); err != nil {
 		return agentOptions{}, fmt.Errorf("command line: %w", err)
 	}
-	var result agentOptions
+	result := agentOptions{age: file.Age}
 	for _, layer := range []*config.AgentOverrides{file.Agent, &cli} {
 		if layer == nil {
 			continue

@@ -109,7 +109,7 @@ func validateSelection(r SelectionRequest) error {
 		}
 		seen[option.Token] = true
 		d := option.Display
-		if d.Label == "" || d.Target == "" || (d.Backend != "gopass" && d.Backend != "secret-service") {
+		if d.Label == "" || d.Target == "" || (d.Backend != "gopass" && d.Backend != "secret-service" && d.Backend != "age") {
 			return ErrInvalid
 		}
 		for _, field := range []string{d.Label, d.Target, d.Backend, d.Collection} {

@@ -6,8 +6,8 @@ agent workflow.
 
 ## First password connection
 
-After [installation](getting-started.md#installation), choose a provider and
-[store the remote account password](providers.md). The server must accept
+For the built-in age vault, follow the [personal setup](getting-started.md#choose-a-credential-backend).
+For an external provider, [store the remote account password](providers.md). The server must accept
 password authentication. No agent registration is needed.
 
 For Secret Service, including GNOME Keyring or KWallet:
@@ -148,6 +148,12 @@ An argument containing `/` selects an exact path without discovery. A configured
 prefix is prepended, so `servers/alice@server.example` under
 `infrastructure/production` resolves to
 `infrastructure/production/servers/alice@server.example`.
+
+With an [explicit age store](configuration.md#existing-age-store), discovery
+reads accessible encrypted catalogs. It matches `sshx.secret` entries by
+`sshx.target`, then logical path, then partial target or path. The destination
+comes from encrypted metadata. Only the selected payload is opened, using
+the store and entry IDs from the same snapshot.
 
 ## SCP transfers
 

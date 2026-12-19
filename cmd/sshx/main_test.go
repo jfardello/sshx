@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -139,5 +140,33 @@ func waitProcess(t *testing.T, cmd *exec.Cmd) error {
 		<-done
 		t.Fatal("process did not exit")
 		return nil
+	}
+}
+
+func TestAgeCLIExitWithoutTTY(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSHX_ENTRY_TEST", "1")
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(base, "state"))
+	for _, tc := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"--help"}, 0, "Manage an encrypted age credential store"},
+		{[]string{"identity", "generate", "--store", filepath.Join(base, "store"), "--output", filepath.Join(base, "identity")}, 1, "controlling terminal"},
+		{[]string{"add", "secret", "team/db", "--password=MARKER"}, 1, "invalid age option"},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestCLIEntryPoint$", "--", "age"}, tc.args...)...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if cmd.ProcessState.ExitCode() != tc.code || !strings.Contains(string(output), tc.want) || strings.Contains(string(output), "MARKER") {
+			t.Fatalf("unexpected result for %s: %v %q", tc.args[0], err, output)
+		}
 	}
 }

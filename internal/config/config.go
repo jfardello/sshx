@@ -23,6 +23,7 @@ const MaxAgentCacheTTL = 5 * time.Minute
 
 // A nil field is absent; a pointer to false or an empty string is an override.
 type Overrides struct {
+	Age               *AgeOverrides   `yaml:"age"`
 	CredentialBackend *string         `yaml:"credential-backend"`
 	SecretCollection  *string         `yaml:"secret-collection"`
 	GopassPrefix      *string         `yaml:"gopass-prefix"`
@@ -180,11 +181,16 @@ func decodeConfig(data []byte) (optionOverrides, error) {
 
 // Validate checks configuration values without command-specific or filesystem checks.
 func Validate(values Overrides) error {
+	if values.Age != nil {
+		if err := values.Age.Validate(); err != nil {
+			return err
+		}
+	}
 	if values.CredentialBackend != nil {
 		switch *values.CredentialBackend {
-		case "auto", "secret-service", "gopass":
+		case "auto", "secret-service", "gopass", "age":
 		default:
-			return errors.New("invalid credential backend (expected auto, secret-service, or gopass)")
+			return errors.New("invalid credential backend (expected auto, secret-service, gopass, or age)")
 		}
 	}
 	if values.GopassPrefix != nil && *values.GopassPrefix != "" {
@@ -270,8 +276,15 @@ func validateMapping(node *yaml.Node, scope string) error {
 				expected = "!!str"
 			case "verbose":
 				expected = "!!bool"
-			case "agent", "ssh":
+			case "agent", "ssh", "age":
 				expected = "!!map"
+			}
+		} else if scope == "age" {
+			switch key.Value {
+			case "store":
+				expected = "!!str"
+			case "identity-files":
+				expected = "!!seq"
 			}
 		} else if scope == "ssh" {
 			switch key.Value {
@@ -300,6 +313,17 @@ func validateMapping(node *yaml.Node, scope string) error {
 		if expected == "!!map" {
 			if err := validateMapping(value, name); err != nil {
 				return err
+			}
+			continue
+		}
+		if expected == "!!seq" {
+			if value.Kind != yaml.SequenceNode || value.Tag != expected || value.Anchor != "" || len(value.Content) == 0 {
+				return fmt.Errorf("%s must be a nonempty sequence on line %d", name, value.Line)
+			}
+			for _, item := range value.Content {
+				if item.Kind != yaml.ScalarNode || item.Tag != "!!str" || item.Anchor != "" {
+					return fmt.Errorf("invalid path for %s on line %d", name, item.Line)
+				}
 			}
 			continue
 		}

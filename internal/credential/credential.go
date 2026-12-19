@@ -10,6 +10,7 @@ import (
 type credentialBackend string
 
 const (
+	credentialBackendAge           credentialBackend = "age"
 	credentialBackendAuto          credentialBackend = "auto"
 	credentialBackendSecretService credentialBackend = "secret-service"
 	credentialBackendGopass        credentialBackend = "gopass"
@@ -73,27 +74,18 @@ func isCredentialBackendUnavailable(err error) bool {
 func parseCredentialBackend(value string) (credentialBackend, error) {
 	backend := credentialBackend(value)
 	switch backend {
-	case credentialBackendAuto, credentialBackendSecretService, credentialBackendGopass:
+	case credentialBackendAuto, credentialBackendSecretService, credentialBackendGopass, credentialBackendAge:
 		return backend, nil
 	default:
 		return "", fmt.Errorf(
-			"invalid credential backend %q (expected auto, secret-service, or gopass)",
+			"invalid credential backend %q (expected auto, secret-service, gopass, or age)",
 			value,
 		)
 	}
 }
 
-func selectCredentialStore(
-	backend credentialBackend,
-	goos string,
-	gopass credentialStore,
-	secretService credentialStoreProvider,
-	contexts ...context.Context,
-) (selectedCredentialStore, error) {
-	ctx := context.Background()
-	if len(contexts) > 0 {
-		ctx = contexts[0]
-	}
+// Select opens only the requested provider. Auto never probes age.
+func Select(ctx context.Context, backend Backend, goos string, gopass Store, secretService, age Provider) (Selection, error) {
 	if err := ctx.Err(); err != nil {
 		return selectedCredentialStore{}, err
 	}
@@ -105,15 +97,19 @@ func selectCredentialStore(
 	case credentialBackendGopass:
 		store, err := configuredCredentialStore(credentialBackendGopass, gopass)
 		return selectedCredentialStore{backend: credentialBackendGopass, store: store}, err
-	case credentialBackendSecretService:
-		store, err := openSecretServiceStore(ctx, secretService)
-		return selectedCredentialStore{backend: credentialBackendSecretService, store: store}, err
+	case credentialBackendSecretService, credentialBackendAge:
+		provider := secretService
+		if backend == credentialBackendAge {
+			provider = age
+		}
+		store, err := openProvider(ctx, backend, provider)
+		return selectedCredentialStore{backend: backend, store: store}, err
 	case credentialBackendAuto:
 		if goos != "linux" {
 			store, err := configuredCredentialStore(credentialBackendGopass, gopass)
 			return selectedCredentialStore{backend: credentialBackendGopass, store: store}, err
 		}
-		store, err := openSecretServiceStore(ctx, secretService)
+		store, err := openProvider(ctx, credentialBackendSecretService, secretService)
 		if err == nil {
 			return selectedCredentialStore{backend: credentialBackendSecretService, store: store}, nil
 		}
@@ -134,10 +130,10 @@ func configuredCredentialStore(backend credentialBackend, store credentialStore)
 	return store, nil
 }
 
-func openSecretServiceStore(ctx context.Context, provider credentialStoreProvider) (credentialStore, error) {
+func openProvider(ctx context.Context, backend Backend, provider credentialStoreProvider) (credentialStore, error) {
 	if provider == nil {
 		return nil, newCredentialBackendUnavailableError(
-			credentialBackendSecretService,
+			backend,
 			errors.New("provider is not configured"),
 		)
 	}
@@ -146,7 +142,7 @@ func openSecretServiceStore(ctx context.Context, provider credentialStoreProvide
 	if err != nil {
 		return nil, err
 	}
-	return configuredCredentialStore(credentialBackendSecretService, store)
+	return configuredCredentialStore(backend, store)
 }
 
 // The zero value never authorizes an unlock prompt.

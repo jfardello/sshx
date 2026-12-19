@@ -3,6 +3,7 @@ module github.com/jfardello/sshx
 go 1.26.6
 
 require (
+	filippo.io/age v1.4.0
 	github.com/creack/pty v1.1.24
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/ncruces/zenity v0.10.15
@@ -14,6 +15,7 @@ require (
 )
 
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/akavel/rsrc v0.10.2 // indirect
 	github.com/dchest/jsmin v1.0.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

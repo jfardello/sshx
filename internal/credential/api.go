@@ -20,6 +20,7 @@ type BackendStore = backendStore
 type Selection = selectedCredentialStore
 
 const (
+	BackendAge           = credentialBackendAge
 	BackendAuto          = credentialBackendAuto
 	BackendSecretService = credentialBackendSecretService
 	BackendGopass        = credentialBackendGopass
@@ -38,9 +39,6 @@ var (
 )
 
 func ParseBackend(value string) (Backend, error) { return parseCredentialBackend(value) }
-func Select(backend Backend, goos string, gopass Store, secretService Provider, ctx context.Context) (Selection, error) {
-	return selectCredentialStore(backend, goos, gopass, secretService, ctx)
-}
 func NewBackendUnavailableError(backend Backend, err error) error {
 	return newCredentialBackendUnavailableError(backend, err)
 }

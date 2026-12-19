@@ -165,3 +165,55 @@ func TestPlainTextIdentity(t *testing.T) {
 		t.Fatal("identity truncated")
 	}
 }
+
+func TestAgeUnlockVersionAndContext(t *testing.T) {
+	var r promptprotocol.Request
+	if err := json.Unmarshal(requestBytes("age-unlock"), &r); err != nil {
+		t.Fatal(err)
+	}
+	r.Version = 3
+	r.IdentityIndex = 2
+	r.Destination = promptprotocol.Destination{Status: "verified-session-and-policy", HostFingerprint: r.KeyFingerprint, Username: "alice"}
+	for _, tc := range []struct {
+		version, index int
+		op             string
+	}{
+		{1, 2, "age-unlock"}, {2, 2, "age-unlock"}, {3, 0, "age-unlock"}, {3, 17, "age-unlock"}, {3, 2, "confirm"}, {3, 2, "passphrase"}, {1, 2, "passphrase"},
+	} {
+		bad := r
+		bad.Version, bad.IdentityIndex, bad.Operation = tc.version, tc.index, tc.op
+		b, _ := json.Marshal(bad)
+		f := &fakeDialogs{}
+		if Serve(t.Context(), bytes.NewReader(b), io.Discard, f) == nil || f.calls != 0 {
+			t.Fatal("invalid request reached dialog", tc)
+		}
+	}
+	b, _ := json.Marshal(r)
+	for _, cancel := range []bool{false, true} {
+		ctx, stop := context.WithCancel(t.Context())
+		f := &fakeDialogs{password: []byte("fixture")}
+		if cancel {
+			f.cancel = stop
+		}
+		var out bytes.Buffer
+		err := Serve(ctx, bytes.NewReader(b), &out, f)
+		stop()
+		if !bytes.Equal(f.password, make([]byte, len(f.password))) {
+			t.Fatal("passphrase retained")
+		}
+		if cancel {
+			if err == nil || out.Len() != 0 {
+				t.Fatal("canceled response escaped")
+			}
+			continue
+		}
+		if err != nil || !strings.Contains(out.String(), `"version":3`) {
+			t.Fatal(err)
+		}
+		for _, part := range []string{"age identity #2", "alice", r.KeyFingerprint, r.DataDigest, r.RequestID} {
+			if !strings.Contains(f.description, part) {
+				t.Fatal("missing prompt context", part)
+			}
+		}
+	}
+}

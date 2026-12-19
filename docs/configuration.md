@@ -10,6 +10,11 @@
 | `agent-state.json` | Machine-managed agent lock and suppression ledger |
 | OpenSSH configuration | SSH destinations, transport, and client behavior |
 
+[`sshx init`](getting-started.md#choose-a-credential-backend) saves the backend,
+its scope and any selected age paths in one update. It clears incompatible
+scopes after confirmation and preserves unrelated settings. Switching away
+from age retains its paths for later reuse.
+
 Agent defaults use a separate `agent` mapping. See [registration](agent/registration.md),
 [agent commands](reference/commands.md), and [persistent state](agent/ssh-add.md).
 
@@ -39,7 +44,7 @@ sshx config unset agent.prompt-helper
 
 `sshx config` lists stored settings; `sshx config key` gets a setting and
 `sshx config key value` sets it. These shorthand forms match `list`, `get`, and
-`set`. Keys use dots for SSH and agent settings; underscores are accepted as aliases for
+`set`. Keys use dots for age, SSH and agent settings. Underscores are accepted as aliases for
 hyphens, such as `agent.cache_ttl`.
 
 Get/list output quotes values so empty strings and control characters are visible.
@@ -133,6 +138,30 @@ sshx alice@server.example --credential-backend gopass \
 backend selection, that prefix must also be cleared. Conflict errors identify
 whether the
 fields came from the CLI, file, or built-in defaults.
+
+### Existing age store
+
+For an existing store with an accepted policy, configure one absolute store
+path and one to sixteen distinct absolute identity paths outside the store.
+Pass each identity as a separate argument, in the order to try them.
+
+```sh
+sshx config set age.store "$HOME/vault"
+sshx config set age.identity-files "$HOME/.keys/work" "$HOME/.keys/personal"
+sshx credentials list --credential-backend age
+sshx config set credential-backend age
+```
+
+The last command makes age the default. Automatic selection never tries age.
+Clear any configured `gopass-prefix` and `secret-collection` before selecting it.
+The config file stores `age.identity-files` as a YAML sequence. Get and list
+display it as a JSON array. Use `sshx config unset age.identity-files` to remove it.
+
+The private policy trust directory is `$XDG_STATE_HOME/sshx/age/trust`, defaulting
+to `~/.local/state/sshx/age/trust`. [`sshx age trust`](age.md)
+creates this directory with mode `0700` outside the store. The CLI can
+unlock protected identities on the controlling terminal. For agent signing,
+configure a [version-3 prompt helper](agent/confirmation.md).
 
 ## SSH selection defaults
 

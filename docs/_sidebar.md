@@ -2,6 +2,7 @@
 - Getting started
   - [Installation and requirements](getting-started.md)
   - [Load passwords and keys](providers.md)
+  - [Manage an age store](age.md)
 - Password authentication
   - [First connection, SSH and SCP](password-authentication.md)
 - Native agent

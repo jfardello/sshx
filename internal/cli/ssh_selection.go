@@ -31,7 +31,7 @@ func chooseSSHCredential(opts commandOptions, candidates []credentialRef, deps d
 	if opts.ui == "desktop" {
 		displays := make([]promptprotocol.SelectionDisplay, len(candidates))
 		for i, ref := range candidates {
-			label, collection := ref.Label, ref.Collection
+			label, collection := ref.Label, displayCollection(ref)
 			if ref.Backend == credentialBackendGopass {
 				if label == "" {
 					label = path.Base(ref.ID)
@@ -97,7 +97,7 @@ func selectionMenu(candidates []credentialRef) (string, error) {
 		if label == "" {
 			label = path.Base(candidate.ID)
 		}
-		collection := candidate.Collection
+		collection := displayCollection(candidate)
 		if candidate.Backend == credentialBackendGopass {
 			label = path.Base(label)
 			collection = ""
@@ -161,7 +161,7 @@ func selectTerminalCredentialFD(ctx context.Context, fd int, candidates []creden
 	if err != nil {
 		return -1, err
 	}
-	input, err := readTerminalLineFD(ctx, fd, menu+"Choice (0 cancels): ", 4, true)
+	input, err := readTerminalLineFD(ctx, fd, menu+"Choice (0 cancels): ", 4, numericLine)
 	defer clearBytes(input)
 	if err != nil {
 		if ctx.Err() != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/jfardello/sshx/internal/promptprotocol"
@@ -65,6 +66,9 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, dialogs Dialogs) er
 	var password []byte
 	if r.Operation == "confirm" {
 		approved, err = dialogs.Confirm(ctx, "Allow this ONE signing request?\n\n"+Description(r))
+	} else if r.Operation == promptprotocol.AgeUnlock {
+		password, err = dialogs.Password(ctx, fmt.Sprintf("Unlock age identity #%d for this signing request.\nEnter the age identity passphrase.\n\n%s", r.IdentityIndex, Description(r)))
+		approved = len(password) != 0
 	} else {
 		password, err = dialogs.Password(ctx, "Enter the OpenSSH private-key passphrase.\nThis decrypts the key; it is not approval for future signing.\n\n"+Description(r))
 		approved = len(password) != 0
