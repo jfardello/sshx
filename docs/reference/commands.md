@@ -64,7 +64,7 @@ For the first connection, follow the [key quick start](../agent/README.md).
 [Provider setup](../providers.md) contains the private-key loading commands.
 
 ```text
-sshx agent register id --backend gopass|secret-service --reference exact-reference
+sshx agent register id --backend age|gopass|secret-service --reference exact-reference
   [--collection alias] (--unrestricted-local | --destination user@host ...)
   [--port 22] [--known-hosts file] [--enable] [--confirm] [--replace] [--comment text]
 ```

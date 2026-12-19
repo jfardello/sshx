@@ -155,3 +155,30 @@ The agent continues to send version-1 requests with 16 KiB request/response boun
 [forwarding](../agent/forwarding.md), and [security](../security.md) describe the
 authorization model and relay limits. Wire formats follow the
 [OpenSSH protocol](https://github.com/openssh/openssh-portable/blob/V_10_5_P1/PROTOCOL.agent).
+
+### Age identity unlock
+
+Version 3 supports only `age-unlock`. It carries the same signing context as
+version 1 and adds a required `identity_index` integer from 1 to 16. The number
+is the position in `age.identity-files`. Paths and store references stay private.
+
+```json
+{
+  "version": 3,
+  "operation": "age-unlock",
+  "identity_index": 1,
+  "request_id": "<64 lowercase hex characters>",
+  "key_fingerprint": "SHA256:...",
+  "data_digest": "<64 lowercase hex characters>",
+  "algorithm": "ssh-ed25519",
+  "destination": {"status": "unknown"}
+}
+```
+
+The response uses version 3 and the exact request ID. Approval requires a
+nonempty base64-encoded UTF-8 passphrase of at most 4096 decoded bytes. The
+16 KiB message limits still apply. The request ID binds the signing request,
+operation and identity index. Rejection, unsupported versions and cancellation
+deny signing. The agent requests any signing confirmation first and uses
+version 1 separately for an encrypted SSH key. Version 2 remains exclusive to
+credential selection.

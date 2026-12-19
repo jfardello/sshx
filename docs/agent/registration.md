@@ -42,7 +42,13 @@ all destinations. The example looks up `[2001:db8::1]:2222` but stores an unbrac
 host label. Host labels and ports are lookup metadata: signing authorization binds
 host keys and username, **not a TCP port**.
 
-Provider reads are noninteractive; follow the provider's
+For [age](../age.md#connect-using-age), pass the exact logical key path as
+`--reference` and omit `--collection`. Registration unlocks the identity on the
+controlling terminal when needed and saves the stable store and entry IDs.
+Changing to a different store or deleting and recreating the path requires
+registration again. The registered public key must still match at signing time.
+
+Gopass and Secret Service reads are noninteractive. Follow the provider's
 [unlocking instructions](../providers.md) before registration. GPG pinentry
 failures produce a locked-provider error; the recovery command is in the
 [gopass key guide](../providers.md#gopass-private-keys).
@@ -113,9 +119,9 @@ update behavior. Unknown policy/schema fields are rejected. Private keys, passwo
 | `policy` | Explicitly `unrestricted-local` or `destination-constrained` |
 | `destinations` | Required for constrained records; forbidden for unrestricted records |
 | `comment` | Optional display label, at most 128 bytes, without control characters |
-| `backend` | Exactly `gopass` or `secret-service`; no automatic fallback |
-| `reference` | Exact logical gopass path, or stable Secret Service `sshx.id` |
-| `collection` | Required Secret Service collection **alias**; omitted for gopass |
+| `backend` | Explicit `age`, `gopass` or `secret-service` |
+| `reference` | Stable age entry ID, exact gopass path or stable Secret Service `sshx.id` |
+| `collection` | Age store ID or Secret Service collection **alias**, omitted for gopass |
 
 Secret Service IDs and aliases use the same syntax as registry IDs. Collection
 labels and transient D-Bus object paths are not accepted as persistent references.

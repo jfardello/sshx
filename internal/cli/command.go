@@ -51,6 +51,7 @@ type dependencies struct {
 
 func newRootCommand() *cobra.Command {
 	return newRootCommandWithDependencies(dependencies{
+		agePrompt:          ageTerminalLine,
 		gopassStore:        newGopassStore(os.Stderr),
 		secretServiceStore: newSecretServiceStore,
 		goos:               runtime.GOOS,

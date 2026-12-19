@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/jfardello/sshx/agestore"
 	"github.com/jfardello/sshx/internal/agent"
@@ -228,4 +230,17 @@ func (a *ageCLI) add(cmd *cobra.Command, args []string) error {
 		return errors.New("entry already exists, use --replace to replace it")
 	}
 	return ageError(err)
+}
+
+// Only commands with an explicitly supplied terminal reader can unlock.
+func (d dependencies) identityUnlock() agestore.UnlockFunc {
+	if d.agePrompt == nil {
+		return nil
+	}
+	unlock := (&ageCLI{prompt: d.agePrompt}).unlock()
+	return func(ctx context.Context, source agestore.IdentitySource) ([]byte, error) {
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTSTP)
+		defer stop()
+		return unlock(ctx, source)
+	}
 }

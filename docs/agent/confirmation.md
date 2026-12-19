@@ -2,8 +2,8 @@
 
 Per-request signing confirmation and passphrase acquisition are provided through
 an explicitly configured local executable. No helper is selected automatically.
-Existing records remain noninteractive unless `confirm` is true or their private
-key is encrypted. Approvals and passphrases are never cached. An optional
+Prompts are needed for signing confirmation, protected age identities and
+encrypted OpenSSH keys. Approvals and passphrases are never cached. An optional
 [signer cache](caching.md), disabled by default, can retain decrypted
 signers for supported monitored providers.
 
@@ -18,7 +18,13 @@ aliases must agree on confirmation as well as their other security properties.
 Version 1 cannot enable confirmation. Identity listing never prompts.
 
 The optional `sshx-prompt-zenity` executable handles signing confirmation and
-masked OpenSSH passphrase entry. On Linux it requires a local Zenity-compatible
+masked passphrase entry. Protected age identities require a helper with
+[version 3](../reference/agent-protocol.md#age-identity-unlock). Zenity displays
+the identity number in `age.identity-files` and the signing context. If the SSH
+key is also encrypted, enter its own passphrase at the next prompt. The Tk
+helper supports version 1 only. Use `--verbose` to diagnose rejected unlocks.
+
+On Linux it requires a local Zenity-compatible
 dialog program (`qarma`, `zenity` or `matedialog`, in that lookup order); on macOS
 it uses the system `osascript`. A source installation can be prepared with:
 

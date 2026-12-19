@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 
 	"github.com/jfardello/sshx/internal/credential"
+	"github.com/jfardello/sshx/internal/promptprotocol"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -19,7 +20,7 @@ func (s *agentKeyService) signBound(ctx context.Context, blob, data []byte, algo
 	s.stateMutex.Lock()
 	generation, locked, invalid := s.generation, s.locked, s.invalid || s.mutationFaultLocked()
 	registry := s.registry
-	prompt, changed := s.prompt, s.changed
+	prompt, changed, openAge := s.prompt, s.changed, s.openAge
 	forwardingEnabled := s.forwardingEnabled
 	key, imported, ok := s.identityLocked(string(blob))
 	if imported != nil {
@@ -157,7 +158,7 @@ func (s *agentKeyService) signBound(ctx context.Context, blob, data []byte, algo
 		}
 		return entry.check(ctx)
 	}
-	if s.cache.enabled() {
+	if key.record.Backend != credential.BackendAge && s.cache.enabled() {
 		if entry := s.cache.acquire(cacheKey, generation); entry != nil {
 			s.debug("signer cache hit; checking provider readiness")
 			err = useCached(entry)
@@ -168,7 +169,33 @@ func (s *agentKeyService) signBound(ctx context.Context, blob, data []byte, algo
 		}
 	}
 	s.debug("sign authorized; opening credential backend")
-	store, err := s.open(ctx, key.record.Backend)
+	var store credential.KeyStore
+	if key.record.Backend == credential.BackendAge {
+		if openAge == nil {
+			s.debug("sign denied: configure age.store and age.identity-files")
+			return nil, errAgentDenied
+		}
+		var unlock func(context.Context, int) ([]byte, error)
+		if prompt != nil {
+			unlock = func(ctx context.Context, index int) ([]byte, error) {
+				if revalidate() != nil {
+					return nil, context.Canceled
+				}
+				req := request
+				req.IdentityIndex = index
+				pass, err := askAgentPrompt(ctx, prompt, req, promptprotocol.AgeUnlock)
+				if err != nil || len(pass) == 0 || revalidate() != nil {
+					clearBytes(pass)
+					s.debug("age unlock denied or canceled: use a trusted protocol v3 helper such as sshx-prompt-zenity")
+					return nil, context.Canceled
+				}
+				return pass, nil
+			}
+		}
+		store, err = openAge(ctx, unlock)
+	} else {
+		store, err = s.open(ctx, key.record.Backend)
+	}
 	if store != nil {
 		defer func() {
 			if err := store.Close(); err != nil {
@@ -183,8 +210,22 @@ func (s *agentKeyService) signBound(ctx context.Context, blob, data []byte, algo
 	if err != nil || store == nil {
 		return nil, errAgentDenied
 	}
+	if key.record.Backend == credential.BackendAge {
+		snap, ok := store.(credential.SnapshotStore)
+		if !ok {
+			return nil, errAgentDenied
+		}
+		// Revalidate after private-key work while store and policy publication
+		// are excluded. The outer cleanup clears any discarded signature.
+		defer func() {
+			if returnErr == nil && snap.Complete(ctx, revalidate) != nil {
+				s.debug("signature discarded: age snapshot or authorization changed")
+				returnErr = errAgentDenied
+			}
+		}()
+	}
 	var lease credential.KeyCacheLease
-	if s.cache.enabled() {
+	if key.record.Backend != credential.BackendAge && s.cache.enabled() {
 		if provider, ok := store.(credential.KeyCacheProvider); ok && s.cache.reserve() {
 			lease, err = provider.WatchKey(ctx, credential.Ref{Backend: key.record.Backend, ID: key.record.Reference, Collection: key.record.Collection})
 			if err != nil {
@@ -243,6 +284,9 @@ func (s *agentKeyService) signBound(ctx context.Context, blob, data []byte, algo
 		return parseAgentKeyWithPrompt(ctx, data, public, prompt, request, revalidate)
 	})
 	if err != nil {
+		if key.record.Backend == credential.BackendAge && err == credential.ErrLocked && prompt == nil {
+			s.debug("age identity unavailable: check access or configure a trusted protocol v3 --prompt-helper")
+		}
 		s.debug(diagnosticKeyError(err))
 	}
 	return signature, err

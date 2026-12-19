@@ -60,6 +60,26 @@ reports inaccessible groups and unreferenced objects. A partial check exits
 with an error. Use an administrator identity for a complete check. The checks
 cannot independently prove every recipient of an age ciphertext.
 
+## Connect using age
+
+```sh
+sshx credentials list --credential-backend age
+sshx ssh production/alice --credential-backend age
+sshx agent register work --backend age --reference production/alice-key \
+  --destination alice@server.example --enable
+sshx agent run --prompt-helper "$HOME/.local/bin/sshx-prompt-zenity" -- \
+  ssh alice@server.example
+```
+
+Registration requires an existing host key pin for this destination. See
+[registration](agent/registration.md) and [helper installation](agent/confirmation.md#enable-and-run).
+
+Password discovery and the selected payload read each unlock the identity
+independently. The CLI prompts on the controlling terminal. A canceled picker
+or changed snapshot stops the connection. Agent listing reads only public
+registry data. Each authorized signature opens the current store afresh and
+checks the snapshot again before releasing the signature.
+
 ## Change access
 
 The first matching path expression selects the recipients for an entry.

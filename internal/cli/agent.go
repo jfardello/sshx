@@ -9,11 +9,15 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/jfardello/sshx/agestore"
 	"github.com/jfardello/sshx/internal/agent"
+	"github.com/jfardello/sshx/internal/config"
+	"github.com/jfardello/sshx/internal/credential"
 	"github.com/jfardello/sshx/internal/keystore"
 	"github.com/spf13/cobra"
 )
@@ -45,6 +49,9 @@ func newAgentCommand(deps dependencies) *cobra.Command {
 		}
 	}
 	configuredContext := func(ctx context.Context) context.Context {
+		if settings.age != nil {
+			ctx = context.WithValue(ctx, agentAgeContext{}, *settings.age)
+		}
 		ctx = context.WithValue(ctx, agentForwardingContext{}, settings.allowForwarding)
 		ctx = context.WithValue(ctx, agentCacheTTLContext{}, settings.cacheTTL)
 		ctx = context.WithValue(ctx, agentPromptHelperContext{}, settings.promptHelper)
@@ -210,6 +217,7 @@ func agentSocketPath(explicit string, create bool) (string, error) {
 	return filepath.Join(directory, "agent.sock"), nil
 }
 
+type agentAgeContext struct{}
 type agentPromptHelperContext struct{}
 type agentCacheTTLContext struct{}
 type agentForwardingContext struct{}
@@ -238,6 +246,9 @@ func startAgentMode(ctx context.Context, socket string, activation bool, diagnos
 		server, err = agent.NewServer(socket, registry, keystore.Open)
 	}
 	if err == nil {
+		if cfg, ok := ctx.Value(agentAgeContext{}).(config.AgeOverrides); ok {
+			server.SetAgeStoreOpener(ageStoreOpener(cfg))
+		}
 		if helper, _ := ctx.Value(agentPromptHelperContext{}).(string); helper != "" {
 			if err = server.SetPromptHelper(helper); err != nil {
 				_ = server.Close()
@@ -389,5 +400,22 @@ func runWithAgent(ctx context.Context, argv []string, stdin io.Reader, stdout, s
 			kill = nil
 			_ = child.Process.Kill()
 		}
+	}
+}
+
+// The helper sees a one-based identity number, never a filesystem path.
+func ageStoreOpener(cfg config.AgeOverrides) agent.AgeStoreOpener {
+	return func(ctx context.Context, ask func(context.Context, int) ([]byte, error)) (credential.KeyStore, error) {
+		var unlock agestore.UnlockFunc
+		if ask != nil {
+			unlock = func(ctx context.Context, source agestore.IdentitySource) ([]byte, error) {
+				index := slices.Index(cfg.IdentityFiles, source.Path)
+				if index < 0 {
+					return nil, credential.ErrReference
+				}
+				return ask(ctx, index+1)
+			}
+		}
+		return keystore.OpenConfigured(ctx, credential.BackendAge, cfg, unlock)
 	}
 }

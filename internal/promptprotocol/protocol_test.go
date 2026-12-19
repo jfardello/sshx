@@ -9,7 +9,7 @@ import (
 )
 
 func validRequest() Request {
-	return Request{1, strings.Repeat("a", 64), "confirm", "SHA256:" + base64.RawStdEncoding.EncodeToString(make([]byte, 32)), strings.Repeat("b", 64), "ssh-ed25519", Destination{Status: "unknown"}}
+	return Request{1, strings.Repeat("a", 64), "confirm", "SHA256:" + base64.RawStdEncoding.EncodeToString(make([]byte, 32)), strings.Repeat("b", 64), "ssh-ed25519", Destination{Status: "unknown"}, 0}
 }
 
 func TestRequestStrictness(t *testing.T) {

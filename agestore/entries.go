@@ -58,10 +58,25 @@ func (s *Snapshot) List(ctx context.Context, access Access) (Listing, error) {
 // ResolvePath looks up a normalized logical path in the catalog selected
 // by its creation rule. It returns an exact reference for use with Read.
 func (s *Snapshot) ResolvePath(ctx context.Context, path string, access Access) (Ref, error) {
+	ref, _, err := s.resolvePath(ctx, path, "", access)
+	return ref, err
+}
+
+// ReadTypedPath resolves one exact path and reads its typed payload in the
+// same identity lifetime. Clear the returned buffer after use.
+func (s *Snapshot) ReadTypedPath(ctx context.Context, path, kind string, access Access) (Ref, []byte, error) {
+	if kind == "" {
+		return Ref{}, nil, ErrInvalidFormat
+	}
+	return s.resolvePath(ctx, path, kind, access)
+}
+
+func (s *Snapshot) resolvePath(ctx context.Context, path, kind string, access Access) (Ref, []byte, error) {
 	if err := ValidatePath(path); err != nil {
-		return Ref{}, err
+		return Ref{}, nil, err
 	}
 	var ref Ref
+	var data []byte
 	err := s.withReader(ctx, access, func(dir *securefile.StoreDir, reader *objectReader) error {
 		rule := s.policy.matchRule(path)
 		if rule == nil {
@@ -71,12 +86,22 @@ func (s *Snapshot) ResolvePath(ctx context.Context, path string, access Access) 
 			if group.RuleID != rule.placement.RuleID {
 				continue
 			}
-			catalog, _, err := s.readCatalog(ctx, dir, reader, group, s.ruleDigests[i])
+			catalog, key, err := s.readCatalog(ctx, dir, reader, group, s.ruleDigests[i])
 			if err != nil {
 				return err
 			}
 			for _, entry := range catalog.Entries {
 				if entry.Path == path {
+					if kind != "" {
+						if entry.Type != kind {
+							return ErrNotFound
+						}
+						payload, err := s.readPayload(ctx, dir, entryBinding{entry: entry, group: group.GroupID, digest: s.ruleDigests[i], key: key})
+						if err != nil {
+							return err
+						}
+						data = payload.Data
+					}
 					ref = Ref{StoreID: s.StoreID(), EntryID: entry.ID}
 					return nil
 				}
@@ -86,9 +111,10 @@ func (s *Snapshot) ResolvePath(ctx context.Context, path string, access Access) 
 		return ErrIntegrity
 	})
 	if err != nil {
-		return Ref{}, err
+		clear(data)
+		return Ref{}, nil, err
 	}
-	return ref, nil
+	return ref, data, nil
 }
 
 // Read reads only the payload selected by an exact reference. It checks all

@@ -1,4 +1,4 @@
-// Package promptprotocol implements separate version-1 signing and version-2
+// Package promptprotocol implements separate version-1 signing, version-3 age unlock and version-2
 // credential-selection wire formats. It neither authorizes signing nor retrieves
 // credentials; callers retain all private material and exact provider references.
 package promptprotocol
@@ -21,6 +21,9 @@ const MaxPassphraseBytes = 4096
 
 var ErrInvalid = errors.New("invalid prompt protocol")
 
+const AgeUnlock = "age-unlock"
+const MaxIdentityIndex = 16
+
 type Request struct {
 	Version        int         `json:"version"`
 	RequestID      string      `json:"request_id"`
@@ -29,6 +32,7 @@ type Request struct {
 	DataDigest     string      `json:"data_digest"`
 	Algorithm      string      `json:"algorithm"`
 	Destination    Destination `json:"destination"`
+	IdentityIndex  int         `json:"identity_index,omitempty"`
 }
 
 type Destination struct {
@@ -94,24 +98,41 @@ func fingerprint(value string) bool {
 
 func text(value string) bool { return value != "" && !strings.ContainsRune(value, utf8.RuneError) }
 
+func (r Request) validOperation() bool {
+	switch r.Version {
+	case 1:
+		return r.IdentityIndex == 0 && (r.Operation == "confirm" || r.Operation == "passphrase")
+	case 3:
+		return r.Operation == AgeUnlock && r.IdentityIndex >= 1 && r.IdentityIndex <= MaxIdentityIndex
+	}
+	return false
+}
+
 // DecodeRequest validates one complete bounded UTF-8 JSON request. Input remains
 // owned by the caller. Unknown destinations cannot carry asserted host identity.
 func DecodeRequest(data []byte) (Request, error) {
 	var r Request
-	if len(data) > MaxBytes || !utf8.Valid(data) || object(data, []string{"version", "request_id", "operation", "key_fingerprint", "data_digest", "algorithm", "destination"}, nil) != nil {
-		return r, ErrInvalid
+	if len(data) > MaxBytes || json.Unmarshal(data, &r) != nil {
+		return Request{}, ErrInvalid
+	}
+	fields := []string{"version", "request_id", "operation", "key_fingerprint", "data_digest", "algorithm", "destination"}
+	if r.Version == 3 {
+		fields = append(fields, "identity_index")
+	}
+	if !utf8.Valid(data) || object(data, fields, nil) != nil {
+		return Request{}, ErrInvalid
 	}
 	var raw struct {
 		Destination json.RawMessage `json:"destination"`
 	}
 	if json.Unmarshal(data, &raw) != nil {
-		return r, ErrInvalid
-	}
-	defer sensitive.Clear(raw.Destination)
-	if object(raw.Destination, []string{"status"}, []string{"host_fingerprint", "username"}) != nil || json.Unmarshal(data, &r) != nil {
 		return Request{}, ErrInvalid
 	}
-	if r.Version != 1 || !hexDigest(r.RequestID) || !hexDigest(r.DataDigest) || !fingerprint(r.KeyFingerprint) || !text(r.Algorithm) || len(r.Algorithm) > 256 || (r.Operation != "confirm" && r.Operation != "passphrase") {
+	defer sensitive.Clear(raw.Destination)
+	if object(raw.Destination, []string{"status"}, []string{"host_fingerprint", "username"}) != nil {
+		return Request{}, ErrInvalid
+	}
+	if !r.validOperation() || !hexDigest(r.RequestID) || !hexDigest(r.DataDigest) || !fingerprint(r.KeyFingerprint) || !text(r.Algorithm) || len(r.Algorithm) > 256 {
 		return Request{}, ErrInvalid
 	}
 	switch r.Destination.Status {
@@ -132,7 +153,7 @@ func DecodeRequest(data []byte) (Request, error) {
 // EncodeResponse borrows passphrase. The returned JSON buffer belongs to the
 // caller and must be cleared. encoding/json encodes []byte as standard base64.
 func EncodeResponse(r Request, approved bool, passphrase []byte) ([]byte, error) {
-	if !hexDigest(r.RequestID) || (r.Operation != "confirm" && r.Operation != "passphrase") || len(passphrase) > MaxPassphraseBytes || (!approved && len(passphrase) != 0) || (r.Operation == "confirm" && len(passphrase) != 0) || (approved && r.Operation == "passphrase" && (len(passphrase) == 0 || !utf8.Valid(passphrase))) {
+	if !hexDigest(r.RequestID) || !r.validOperation() || len(passphrase) > MaxPassphraseBytes || (!approved && len(passphrase) != 0) || (r.Operation == "confirm" && len(passphrase) != 0) || (approved && r.Operation != "confirm" && (len(passphrase) == 0 || !utf8.Valid(passphrase))) {
 		return nil, ErrInvalid
 	}
 	response := struct {
@@ -140,7 +161,7 @@ func EncodeResponse(r Request, approved bool, passphrase []byte) ([]byte, error)
 		RequestID  string `json:"request_id"`
 		Approved   bool   `json:"approved"`
 		Passphrase []byte `json:"passphrase,omitempty"`
-	}{1, r.RequestID, approved, passphrase}
+	}{r.Version, r.RequestID, approved, passphrase}
 	b, err := json.Marshal(response)
 	if err != nil || len(b) > MaxBytes {
 		sensitive.Clear(b)

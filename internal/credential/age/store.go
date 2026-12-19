@@ -198,3 +198,12 @@ func sanitize(err error) error {
 	}
 	return credential.ErrRead
 }
+
+// RegistrationKey resolves a logical path once. Subsequent reads use only IDs.
+func (s *Store) RegistrationKey(ctx context.Context, path string) (credential.Ref, []byte, error) {
+	ref, data, err := s.snapshot.ReadTypedPath(ctx, path, string(credential.SSHKey), s.access)
+	if err != nil {
+		return credential.Ref{}, nil, sanitize(err)
+	}
+	return reference(ref), data, nil
+}

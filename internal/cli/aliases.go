@@ -57,7 +57,7 @@ func newCredentialBackendUnavailableError(backend credentialBackend, err error) 
 }
 func selectCredentialStore(opts commandOptions, deps dependencies) (selectedCredentialStore, error) {
 	selection, err := credential.Select(dependencyContext(deps), opts.credentialBackend, dependencyGOOS(deps), deps.gopassStore, deps.secretServiceStore, func(ctx context.Context) (credential.Store, error) {
-		return age.Open(ctx, opts.age, nil)
+		return age.Open(ctx, opts.age, deps.identityUnlock())
 	})
 	return selectedCredentialStore{backend: selection.Backend(), store: selection.Store()}, err
 }
