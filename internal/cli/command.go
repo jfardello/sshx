@@ -32,6 +32,7 @@ type commandOptions struct {
 }
 
 type dependencies struct {
+	initPrompt             func(context.Context, string) (string, error)
 	agePrompt              func(context.Context, string, int) ([]byte, error)
 	ctx                    context.Context
 	gopassStore            credentialStore
@@ -79,7 +80,8 @@ separately, sending terminal messages to stderr.
 
 Defaults are read from ~/.config/sshx/config.yaml (or $XDG_CONFIG_HOME/sshx/config.yaml).
 Explicit command-line options override file defaults.`,
-		Example: `  sshx user@example.com --gopass-prefix infrastructure/production
+		Example: `  sshx init
+  sshx user@example.com --gopass-prefix infrastructure/production
   sshx ssh servers/user@example.com -x "-L 8080:localhost:8080"
   sshx scp user@example.com -x "-P 2222" file.txt :/tmp/
   sshx credentials list production --secret-collection Login`,
@@ -100,7 +102,7 @@ Explicit command-line options override file defaults.`,
 	// Parsing is manual so options not owned by sshx pass through to
 	// OpenSSH unchanged.
 	addPassthroughFlag(cmd, "SSH")
-	cmd.AddCommand(newAgeCommand(deps), newSSHCommand(deps), newSCPCommand(deps), newCredentialsCommand(deps), newAgentCommand(deps), newConfigCommand(deps))
+	cmd.AddCommand(newInitCommand(deps), newAgeCommand(deps), newSSHCommand(deps), newSCPCommand(deps), newCredentialsCommand(deps), newAgentCommand(deps), newConfigCommand(deps))
 	return cmd
 }
 
@@ -314,7 +316,7 @@ func resolveCredential(opts commandOptions, selection selectedCredentialStore, d
 		Text:       opts.target,
 	})
 	if err != nil {
-		return credentialRef{}, false, fmt.Errorf("could not retrieve credentials: %w", err)
+		return credentialRef{}, false, discoveryError(opts, err)
 	}
 
 	// Keep the provider's references private and stable while a picker is open.

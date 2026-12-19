@@ -5,9 +5,9 @@
 sshx requires a Unix system and OpenSSH clients available in `${PATH}`. Windows is
 not yet supported. Release binaries target Linux AMD64 and macOS ARM64.
 
-Both authentication methods read credentials from a provider. Direct gopass
-needs an initialized store; Linux desktop providers need a session D-Bus and an
-available Secret Service. [Provider setup](providers.md) covers both choices.
+The built-in age vault needs no separate provider. Direct gopass requires an
+initialized store. Linux desktop providers require a session D-Bus and an
+available Secret Service.
 
 ## Installation
 
@@ -30,7 +30,31 @@ go build -o sshx ./cmd/sshx
 
 Secret Service access uses pure Go D-Bus support and does not require CGO.
 
+## Choose a credential backend
+
+Run `sshx init` in a terminal. On first use, press Enter to select **age**.
+Confirm the paths, choose an identity passphrase and review the policy.
+Type `yes` to trust it. The default policy gives the new identity access
+to every entry in `$HOME/vault`.
+
+Back up the identity file separately from the vault and keep its passphrase
+safe. See [vault setup and recovery](age.md) for custom paths or an existing store.
+
+For an existing gopass or Secret Service store, select it in the menu and
+optionally narrow discovery to a prefix or collection. KWallet uses Secret
+Service. The wizard checks discovery and saves the selection. Credentials
+stay in the [existing provider](providers.md). Choose **Configure later** to
+leave everything unchanged.
+
 ## First password connection
+
+For a personal vault, replace the example account with a real SSH destination.
+
+```sh
+sshx age add secret personal/server --target alice@server.example
+sshx ssh personal/server
+```
+
 
 The [password guide](password-authentication.md#first-password-connection) starts
 with storing a password, checking discovery, and connecting. The remote account

@@ -6,8 +6,8 @@ agent workflow.
 
 ## First password connection
 
-After [installation](getting-started.md#installation), choose a provider and
-[store the remote account password](providers.md). The server must accept
+For the built-in age vault, follow the [personal setup](getting-started.md#choose-a-credential-backend).
+For an external provider, [store the remote account password](providers.md). The server must accept
 password authentication. No agent registration is needed.
 
 For Secret Service, including GNOME Keyring or KWallet:

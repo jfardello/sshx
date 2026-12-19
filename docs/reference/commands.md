@@ -1,5 +1,18 @@
 # Command reference
 
+## Interactive setup
+
+```text
+sshx init [--backend age|gopass|secret-service] [--store PATH] [--identity PATH]
+```
+
+[Setup](../getting-started.md#choose-a-credential-backend) requires a controlling
+terminal. `--backend` skips the menu. Either path option selects age and takes
+a clean absolute path. `--identity` selects a single file in place of any
+configured list. For external providers, Enter keeps the current scope.
+Use `/` to clear it. Setup leaves agent registrations and Git untouched.
+To connect to a credential named `init`, run `sshx ssh init`.
+
 ## Password SSH and SCP
 
 ```text

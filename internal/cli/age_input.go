@@ -27,7 +27,7 @@ func ageTerminalLine(ctx context.Context, prompt string, limit int) ([]byte, err
 		return nil, err
 	}
 	defer unix.Close(fd)
-	return readTerminalLineFD(ctx, fd, prompt, limit, false)
+	return readTerminalLineFD(ctx, fd, prompt, limit, secretLine)
 }
 
 func (a *ageCLI) ask(ctx context.Context, prompt string, limit int) ([]byte, error) {
@@ -72,29 +72,34 @@ func (a *ageCLI) generate(cmd *cobra.Command, _ []string) error {
 	if err := paths.Validate(); err != nil {
 		return errors.New("--output requires an absolute identity path outside the store")
 	}
+	recipient, err := a.generateIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), recipient)
+	return err
+}
+
+func (a *ageCLI) generateIdentity(ctx context.Context) (string, error) {
 	opts := agestore.IdentityOptions{Unencrypted: a.unencrypted}
 	if !a.unencrypted {
 		pass, err := a.ask(ctx, "New age identity passphrase: ", agestore.MaxPassphraseBytes)
 		defer clear(pass)
 		if err != nil {
-			return err
+			return "", err
 		}
 		repeat, err := a.ask(ctx, "Repeat age identity passphrase: ", agestore.MaxPassphraseBytes)
 		defer clear(repeat)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if subtle.ConstantTimeCompare(pass, repeat) != 1 {
-			return errors.New("passphrases do not match")
+			return "", errors.New("passphrases do not match")
 		}
 		opts.Passphrase = pass
 	}
 	recipient, err := agestore.GenerateIdentityFile(ctx, *a.cfg.Store, a.output, opts)
-	if err != nil {
-		return ageError(err)
-	}
-	_, err = fmt.Fprintln(cmd.OutOrStdout(), recipient)
-	return err
+	return recipient, ageError(err)
 }
 
 func ageInputFile(path string) (*os.File, error) {

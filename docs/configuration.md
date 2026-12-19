@@ -10,6 +10,11 @@
 | `agent-state.json` | Machine-managed agent lock and suppression ledger |
 | OpenSSH configuration | SSH destinations, transport, and client behavior |
 
+[`sshx init`](getting-started.md#choose-a-credential-backend) saves the backend,
+its scope and any selected age paths in one update. It clears incompatible
+scopes after confirmation and preserves unrelated settings. Switching away
+from age retains its paths for later reuse.
+
 Agent defaults use a separate `agent` mapping. See [registration](agent/registration.md),
 [agent commands](reference/commands.md), and [persistent state](agent/ssh-add.md).
 

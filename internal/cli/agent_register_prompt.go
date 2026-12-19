@@ -45,12 +45,20 @@ func readRegistrationPassphrase(ctx context.Context) ([]byte, error) {
 // The descriptor must be a dedicated, nonblocking terminal descriptor. Keeping
 // this seam local lets tests use a PTY without replacing process-global stdin.
 func readRegistrationPassphraseFD(ctx context.Context, fd int) (passphrase []byte, returnErr error) {
-	return readTerminalLineFD(ctx, fd, registrationPassphrasePrompt, maxRegistrationPassphraseBytes, false)
+	return readTerminalLineFD(ctx, fd, registrationPassphrasePrompt, maxRegistrationPassphraseBytes, secretLine)
 }
 
-// readTerminalLineFD owns no descriptor or goroutine. Numeric mode echoes only
-// digits and terminal editing; passphrase mode retains the existing no-echo UI.
-func readTerminalLineFD(ctx context.Context, fd int, prompt string, limit int, numeric bool) (passphrase []byte, returnErr error) {
+type terminalLineMode int
+
+const (
+	secretLine terminalLineMode = iota
+	numericLine
+	publicLine
+)
+
+// readTerminalLineFD never echoes secrets. Public lines allow Enter to
+// select a default. Numeric picker input accepts digits only.
+func readTerminalLineFD(ctx context.Context, fd int, prompt string, limit int, mode terminalLineMode) (passphrase []byte, returnErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -145,7 +153,7 @@ func readTerminalLineFD(ctx context.Context, fd int, prompt string, limit int, n
 				return nil, context.Canceled
 			}
 			if registrationControlByte(b, settings.Cc[unix.VERASE]) || b == '\b' || b == 0x7f {
-				if numeric && len(buffer) > 0 {
+				if mode != secretLine && len(buffer) > 0 {
 					if err := registrationTTYWrite(ctx, fd, []byte("\b \b")); err != nil {
 						return nil, err
 					}
@@ -154,7 +162,7 @@ func readTerminalLineFD(ctx context.Context, fd int, prompt string, limit int, n
 				continue
 			}
 			if registrationControlByte(b, settings.Cc[unix.VKILL]) {
-				if numeric {
+				if mode != secretLine {
 					for range buffer {
 						if err := registrationTTYWrite(ctx, fd, []byte("\b \b")); err != nil {
 							return nil, err
@@ -166,19 +174,19 @@ func readTerminalLineFD(ctx context.Context, fd int, prompt string, limit int, n
 				continue
 			}
 			if b == '\n' || b == '\r' || registrationControlByte(b, settings.Cc[unix.VEOF]) {
-				if numeric && (len(buffer) == 0 || registrationControlByte(b, settings.Cc[unix.VEOF])) {
+				if mode != secretLine && (registrationControlByte(b, settings.Cc[unix.VEOF]) || mode == numericLine && len(buffer) == 0) {
 					return nil, context.Canceled
 				}
-				if len(buffer) == 0 {
+				if len(buffer) == 0 && mode != publicLine {
 					return nil, errRegistrationPassphrase
 				}
 				return append([]byte(nil), buffer...), nil
 			}
-			if len(buffer) == limit || (numeric && (b < '0' || b > '9')) {
+			if len(buffer) == limit || (mode == numericLine && (b < '0' || b > '9')) || (mode == publicLine && b < 32) {
 				return nil, errRegistrationPassphrase
 			}
 			buffer = append(buffer, b)
-			if numeric {
+			if mode != secretLine {
 				if err := registrationTTYWrite(ctx, fd, []byte{b}); err != nil {
 					return nil, err
 				}

@@ -161,7 +161,7 @@ func selectTerminalCredentialFD(ctx context.Context, fd int, candidates []creden
 	if err != nil {
 		return -1, err
 	}
-	input, err := readTerminalLineFD(ctx, fd, menu+"Choice (0 cancels): ", 4, true)
+	input, err := readTerminalLineFD(ctx, fd, menu+"Choice (0 cancels): ", 4, numericLine)
 	defer clearBytes(input)
 	if err != nil {
 		if ctx.Err() != nil {

@@ -5,6 +5,28 @@ use [age.store and age.identity-files](configuration.md#existing-age-store).
 An explicit `--store` overrides the path for one command. No store is discovered
 from the working directory.
 
+## Personal vault
+
+Run [`sshx init`](getting-started.md#choose-a-credential-backend) and select age.
+The wizard uses configured paths when available. The defaults are `$HOME/vault`
+and `identity.age` beside [config.yaml](configuration.md#file-location-and-precedence).
+New identities require a passphrase. The initial policy has one administrator
+and one rule matching every path.
+
+To use specific paths, run
+
+```sh
+sshx init --backend age --store "$HOME/vault" --identity "$HOME/.keys/personal.age"
+```
+
+For an existing store, supply an identity already granted access. Compare
+the displayed store ID and policy digest with the owner before accepting.
+A previously accepted, unchanged policy needs no second approval.
+
+If interrupted, rerun with the same paths. Declining trust leaves the identity
+and store on disk and keeps the previous configuration. The wizard refuses
+unrelated nonempty directories. Use `sshx age init` below for a custom policy.
+
 ## Create a store
 
 Choose a new store directory and a separate identity file. Their parents must

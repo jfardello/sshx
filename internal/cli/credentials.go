@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"sort"
 	"strings"
 	"unicode"
@@ -70,6 +71,13 @@ Secret values and complete attribute maps are never requested or displayed.`,
 	return cmd
 }
 
+func discoveryError(opts commandOptions, err error) error {
+	if opts.credentialBackend == credentialBackendAuto && (errors.Is(err, exec.ErrNotFound) || isCredentialBackendUnavailable(err)) {
+		return fmt.Errorf("no credential provider available, run sshx init to configure one: %w", err)
+	}
+	return fmt.Errorf("could not retrieve credentials: %w", err)
+}
+
 func executeCredentialList(query string, options commandOptions, deps dependencies) (returnErr error) {
 	selection, err := selectCredentialStore(options, deps)
 	if err != nil {
@@ -90,7 +98,7 @@ func executeCredentialList(query string, options commandOptions, deps dependenci
 		Text:       query,
 	})
 	if err != nil {
-		return fmt.Errorf("could not retrieve credentials: %w", err)
+		return discoveryError(options, err)
 	}
 	credentials = credentialsForListing(query, credentials)
 	if err := writeCredentialList(deps.stdout, credentials); err != nil {

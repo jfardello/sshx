@@ -83,7 +83,11 @@ func writeAgeReview(w io.Writer, r agestore.PolicyReview) error {
 	describe := func(prefix string, p agestore.Policy, digest agestore.Digest) {
 		fmt.Fprintf(&b, "%s Policy SHA-256 %s\n%s Administrators %s\n", prefix, digest, prefix, strings.Join(p.Admins, " "))
 		for i, rule := range p.Rules {
-			fmt.Fprintf(&b, "%s Rule %d %q path %q recipients %s\n", prefix, i+1, rule.ID, rule.Path, strings.Join(rule.Recipients, " "))
+			readers := strings.Join(rule.Recipients, " ")
+			if readers == "" {
+				readers = "(administrators only)"
+			}
+			fmt.Fprintf(&b, "%s Rule %d %q path %q recipients %s\n", prefix, i+1, rule.ID, rule.Path, readers)
 		}
 	}
 	if r.Previous == nil {
