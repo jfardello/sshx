@@ -104,8 +104,13 @@ func TestAgeOpenSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, method := range []string{"password", "publickey"} {
-		t.Run(method, func(t *testing.T) {
+	for _, tc := range []struct{ name, method, allowedUser string }{
+		{"password", "password", ""},
+		{"publickey", "publickey", "tester"},
+		{"denied-user", "publickey", "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			method := tc.method
 			cfg := &ssh.ServerConfig{}
 			cfg.AddHostKey(host)
 			if method == "password" {
@@ -133,16 +138,30 @@ func TestAgeOpenSSH(t *testing.T) {
 			if err := os.WriteFile(hosts, []byte(fmt.Sprintf("[127.0.0.1]:%s %s", port, ssh.MarshalAuthorizedKey(host.PublicKey()))), 0600); err != nil {
 				t.Fatal(err)
 			}
+			if method == "publickey" {
+				reg := newRootCommandWithDependencies(dependencies{stdout: io.Discard, stderr: io.Discard, loadConfig: loadUserConfig})
+				reg.SetArgs([]string{"agent", "register", "work", "--backend", "age", "--reference", "team/key",
+					"--replace", "--enable", "--destination", tc.allowedUser + "@127.0.0.1", "--port", port, "--known-hosts", hosts})
+				if err := reg.ExecuteContext(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			go serveAgeSSH(listener, cfg)
 			flags := []string{"-F", "/dev/null", "-p", port, "-o", "UserKnownHostsFile=" + hosts, "-o", "GlobalKnownHostsFile=/dev/null", "-o", "StrictHostKeyChecking=yes", "-o", "PreferredAuthentications=" + method, "-o", "IdentityFile=none", "-o", "ConnectTimeout=5", "-o", "NumberOfPasswordPrompts=1"}
-			var out, diag bytes.Buffer
-			cmd := newRootCommandWithDependencies(dependencies{stdout: &out, stderr: &diag, loadConfig: loadUserConfig, runProgram: func(program string, args []string, p []byte) error {
+			var out bytes.Buffer
+			// OpenSSH and the verbose agent write stderr concurrently.
+			stderr, err := os.CreateTemp(dir, "stderr-*")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stderr.Close()
+			cmd := newRootCommandWithDependencies(dependencies{stdout: &out, stderr: stderr, loadConfig: loadUserConfig, runProgram: func(program string, args []string, p []byte) error {
 				in, err := os.Open(os.DevNull)
 				if err != nil {
 					return err
 				}
 				defer in.Close()
-				return runPTY(program, args, p, in, &out, &diag)
+				return runPTY(program, args, p, in, &out, stderr)
 			}})
 			if method == "password" {
 				cmd.SetArgs([]string{"ssh", "team/db", "--credential-backend", "age", "-x", strings.Join(flags, " "), "true"})
@@ -151,8 +170,19 @@ func TestAgeOpenSSH(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			if err := cmd.ExecuteContext(ctx); err != nil || out.String() != "authenticated" {
-				t.Fatalf("OpenSSH %v %q %q", err, out.String(), diag.String())
+			err = cmd.ExecuteContext(ctx)
+			diag, readErr := os.ReadFile(stderr.Name())
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if tc.name == "denied-user" {
+				if err == nil || ctx.Err() != nil || out.Len() != 0 || !strings.Contains(string(diag), "agent refused operation") {
+					t.Fatalf("expected destination refusal, got %v %q %q", err, out.String(), string(diag))
+				}
+				return
+			}
+			if err != nil || out.String() != "authenticated" {
+				t.Fatalf("OpenSSH %v %q %q", err, out.String(), string(diag))
 			}
 		})
 	}

@@ -33,7 +33,7 @@ file. Keep a secure backup of the identity. For unattended operation,
 `--unencrypted` creates a private identity usable by anyone who can read it.
 
 Review the store ID, administrators and ordered rules before typing `yes`.
-For an existing store, configure your paths and start with `sshx age trust`.
+For an existing store, configure the store and identity paths and start with `sshx age trust`.
 Verify the public policy with its owner. Local acceptance records a digest
 and does not authenticate the author.
 
@@ -96,6 +96,39 @@ sshx age trust
 A changed policy blocks ordinary access until each user accepts it locally.
 Removing a recipient cannot revoke earlier copies. Rotate affected passwords
 and replace or revoke SSH keys as needed.
+
+## Share and recover a store
+
+Keep the repository private. Public policies reveal recipients, administrators,
+rule names and path patterns. Object sizes, counts and Git history can reveal
+activity. Keep sensitive names out of rules and commit messages. Entry paths,
+targets and secrets belong inside encrypted objects.
+
+1. Back up the entire store and separately protect encrypted identities and
+   their passphrases. Keep a second administrator for recovery. Test a restore
+   in a private directory with `sshx age check`. A public recipient alone
+   cannot recover a lost identity.
+2. Share a consistent snapshot of `manifest.json`, `policies/` and `objects/`.
+   Exclude `/manifest.json.lock` and `.agestore-*.tmp`. Keep identity files,
+   local trust records and plaintext exports outside Git.
+3. On each machine, run `sshx age trust --show`. Compare the store ID and policy
+   digest with the administrator over an independent channel before accepting.
+   Check the expected Git revision separately. A trusted policy cannot detect
+   replay of an older snapshot with the same policy.
+4. Serialize updates across clones. For a conflict, pause writers and preserve
+   both versions. Restore one verified revision as a unit, check it as an
+   administrator, then replay missing changes through the CLI and check again.
+   Never combine manifest lines by hand. After a crash or uncertain write,
+   inspect the current entries before retrying. Leave unreferenced objects
+   in place while readers or other clones may still need them.
+
+If an identity is compromised, remove its recipient from all rules and
+administrators, [apply the policy](#change-access) and rotate every exposed
+credential at its source. Revoke old authorized keys on the servers and
+register the replacements. Old ciphertext may still be readable from backups.
+
+For Go applications, see the [public API example](https://github.com/jfardello/sshx/tree/main/tests/agestore-consumer)
+and [acceptance checks](development/testing.md#age-store).
 
 ## Automation
 

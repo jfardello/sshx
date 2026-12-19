@@ -32,8 +32,8 @@ the default file, a separate absolute `--state-file` path is required for the te
 | `ssh-add -H known_hosts -h alice@server.example key` | Enforce supported raw-host-key destination constraints |
 | `ssh-add -x` / `-X` | Lock/unlock the agent, independently of credential-provider locking |
 
-Ed25519, RSA (2048–8192 bits, SHA-2 signing), and ECDSA P-256/P-384/P-521
-are supported. ssh-add decrypts its local file before sending the private key.
+See the [SSH key compatibility matrix](registration.md#ssh-key-compatibility)
+for supported algorithms. `ssh-add` decrypts its local file before sending the private key.
 Imports never write to gopass, Secret Service, or agent.json. Lazy backend
 identities keep their existing retrieval behavior. Removing an identity never
 deletes its backend secret or revokes a remote authorized_keys entry.

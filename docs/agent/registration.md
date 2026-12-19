@@ -201,14 +201,57 @@ own disposable-provider validation.
 
 ## Validation and lifetime
 
-Noninteractive backend key reads accept one unencrypted OpenSSH, PKCS#1 RSA,
-SEC1 EC, or PKCS#8 PEM block. Agent signing additionally supports encrypted
-OpenSSH through the [local prompt helper](confirmation.md). Supported
-algorithms are Ed25519, RSA (2048–8192 bits), and ECDSA P-256/P-384/P-521.
-Encrypted PKCS#8, DSA, certificates, FIDO stubs, arbitrary DER, multiple PEM
-blocks, and trailing material are rejected. The full derived
-public-key blob must match the registered key before a local operation receives
-a signer.
+### SSH key compatibility
+
+These tables cover the **native sshx agent**. The installed OpenSSH client
+negotiates the connection's key exchange separately. The age identity that
+unlocks a store is also separate from the SSH key used to authenticate.
+
+| SSH identity | Agent signing | Restrictions |
+| --- | --- | --- |
+| Ed25519 | Yes | `ssh-ed25519` |
+| RSA | Yes | 2048–8192 bits inclusive, odd public exponent of at least 3 |
+| ECDSA | Yes | NIST P-256, P-384 and P-521 only |
+| RSA outside that range, including 1024 bits | No | Rejected during key validation |
+| DSA, Ed448 and other curves | No | Unsupported key types |
+| FIDO Ed25519-SK and ECDSA-SK | No | Hardware-backed signing is unavailable |
+| OpenSSH certificates | No | Use a supported plain public key |
+| ML-DSA and hybrid ML-DSA-44/Ed25519 | No | No native agent signing support |
+
+**RSA key names and signatures differ.** An RSA public key beginning with
+`ssh-rsa` can work. The client must request `rsa-sha2-256` or `rsa-sha2-512`.
+The agent rejects legacy `ssh-rsa` (SHA-1) signatures and unflagged RSA requests.
+
+| Stored private-key format | Accepted by age import and registration |
+| --- | --- |
+| OpenSSH, unencrypted | Yes |
+| OpenSSH, encrypted | Yes, with the restrictions below |
+| PKCS#1 RSA, SEC1 EC or PKCS#8 PEM | Yes, unencrypted only |
+| Encrypted PKCS#8 or legacy encrypted PEM | No |
+| PuTTY PPK, raw DER or FIDO key stubs | No |
+| Multiple keys, multiple PEM blocks or trailing non-whitespace data | No |
+
+Encrypted OpenSSH files must contain one key and use bcrypt with 1–64 rounds,
+a 16–64 byte salt and AES-256-CTR or AES-256-CBC. Passphrases are limited to
+4096 bytes. See [local prompts](confirmation.md) for signing and
+[age import](../age.md#manage-entries) for unattended input restrictions.
+For [temporary imports](ssh-add.md), `ssh-add` reads and decrypts the local
+file itself. The agent still checks the key type and size.
+
+### What happens on rejection
+
+A failed import or registration leaves the existing entry or record unchanged.
+Errors can group unsupported formats and passphrase failures together. An
+invalid registry record can invalidate the entire registry. Listing a public
+identity alone does not establish that the agent can sign with it.
+
+During signing the derived public key must match the complete registered
+public-key blob. A rejected request returns agent failure to the client.
+Use `sshx agent start --foreground --verbose` for sanitized diagnostics.
+Some requests, including invalid RSA signature flags, have no specific log
+message.
+
+### Size limits and lifetime
 
 Key payloads are limited to 64 KiB, with additional ASN.1 integer/depth limits
 and upstream SSH parser bounds. Subprocess output is bounded (64 KiB for

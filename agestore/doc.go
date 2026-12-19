@@ -5,6 +5,22 @@
 // digests are computed from canonical JSON. Applications define the type
 // and metadata for entries, which hold opaque bytes.
 //
+// # Reuse and compatibility
+//
+// Import github.com/jfardello/sshx/agestore. The separate module under
+// tests/agestore-consumer demonstrates the lifecycle without sshx configuration,
+// a running agent or a credential provider. Init and Open take explicit paths.
+// A policy maps logical paths to readers. Access supplies the identities
+// available for one operation. Administrators are recipients of every group.
+//
+// The Go API is experimental. Version identifies the storage format independently
+// of sshx releases. Reject unknown versions and preserve application-defined
+// entry types and metadata. A change of Go module path requires no re-encryption.
+// To extract the library, move the entire agestore tree including internal
+// packages and tests, update its import prefix and the consumer's module
+// requirement, then run go mod tidy and the consumer against the new module.
+// Verify existing v1 stores before publishing a standalone release.
+//
 // Callers choose store and identity paths and supply any interaction explicitly.
 // Protect generated identity bytes and decrypted payloads, and clear them when
 // finished. The library clears mutable secret buffers it owns. Go strings,
