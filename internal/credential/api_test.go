@@ -16,7 +16,7 @@ func TestPublicCredentialAPI(t *testing.T) {
 	}
 
 	store := &recordingStore{}
-	selection, err := Select(BackendGopass, "linux", store, nil, context.Background())
+	selection, err := Select(context.Background(), BackendGopass, "linux", store, nil, nil)
 	if err != nil || selection.Backend() != BackendGopass || selection.Store() != store {
 		t.Fatal("select gopass", err)
 	}
@@ -61,5 +61,34 @@ func TestPublicCredentialAPI(t *testing.T) {
 	cancel()
 	if !errors.Is(SanitizeKeyReadError(cancelled, cause), context.Canceled) {
 		t.Fatal("cancellation was not preserved")
+	}
+}
+
+func TestAgeSelectionIsExplicit(t *testing.T) {
+	ctx := t.Context()
+	backend, err := ParseBackend("age")
+	if err != nil || backend != BackendAge {
+		t.Fatal(backend, err)
+	}
+	gp, age := &recordingStore{}, &recordingStore{}
+	calls := 0
+	provider := func(context.Context) (Store, error) { calls++; return age, nil }
+	unavailable := func(context.Context) (Store, error) {
+		return nil, NewBackendUnavailableError(BackendSecretService, nil)
+	}
+	for _, os := range []string{"linux", "darwin"} {
+		got, err := Select(ctx, BackendAuto, os, gp, unavailable, provider)
+		if err != nil || got.Store() != gp || calls != 0 {
+			t.Fatal(got, err, calls)
+		}
+	}
+	got, err := Select(ctx, backend, "linux", gp, nil, provider)
+	if err != nil || got.Store() != age || calls != 1 {
+		t.Fatal(got, err, calls)
+	}
+	for _, p := range []Provider{nil, unavailable} {
+		if got, err := Select(ctx, backend, "linux", gp, nil, p); err == nil || got.Store() != nil {
+			t.Fatal("unexpected fallback", got, err)
+		}
 	}
 }

@@ -1,7 +1,10 @@
 # sshx
 
-sshx connects OpenSSH to credentials stored in **gopass** or a desktop
-**Secret Service** provider, including GNOME Keyring, KeePassXC and KWallet.
+sshx connects OpenSSH to credentials in a built-in **age** vault, **gopass**
+or a desktop **Secret Service** provider such as GNOME Keyring, KeePassXC or KWallet.
+
+After [installation](docs/getting-started.md#installation), run `sshx init` to
+[set up a personal vault or select an existing provider](docs/getting-started.md#choose-a-credential-backend).
 
 | Authentication | How it works | Start here |
 | --- | --- | --- |

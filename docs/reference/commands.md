@@ -1,5 +1,18 @@
 # Command reference
 
+## Interactive setup
+
+```text
+sshx init [--backend age|gopass|secret-service] [--store PATH] [--identity PATH]
+```
+
+[Setup](../getting-started.md#choose-a-credential-backend) requires a controlling
+terminal. `--backend` skips the menu. Either path option selects age and takes
+a clean absolute path. `--identity` selects a single file in place of any
+configured list. For external providers, Enter keeps the current scope.
+Use `/` to clear it. Setup leaves agent registrations and Git untouched.
+To connect to a credential named `init`, run `sshx ssh init`.
+
 ## Password SSH and SCP
 
 ```text
@@ -11,7 +24,7 @@ sshx credentials list [query] [credential options]
 
 | Option | Default | Scope |
 | --- | --- | --- |
-| `--credential-backend auto\|secret-service\|gopass` | `auto` | Password connections and discovery |
+| `--credential-backend auto\|secret-service\|gopass\|age` | `auto` | Password connections and discovery |
 | `--secret-collection <label-or-alias>` | Empty | Secret Service password scope |
 | `--gopass-prefix <path>` | Empty | Direct gopass scope; selects gopass in auto mode |
 | `--verbose[=true\|false]` | `false` | Password connection diagnostics |
@@ -37,19 +50,26 @@ preserve SSH's exit status. See [selection](../password-authentication.md#choose
 ## Persistent configuration
 
 ```text
-sshx config [key [value]]
+sshx config [key [value...]]
 sshx config get key [--effective]
 sshx config list [--effective]
-sshx config set key value
+sshx config set key value...
 sshx config unset key
 sshx config path
 ```
 
 With no arguments, `config` lists stored settings; a key reads it, and a key/value
-pair stores it. `--effective` adds defaults and provenance to reads. Dotted agent
-keys accept hyphens or underscores. Values are printed as quoted strings. See
+pair stores it. `--effective` adds defaults and provenance to reads. Dotted keys
+accept hyphens or underscores. Pass each [age identity](../configuration.md#existing-age-store)
+as a separate argument. Lists print as JSON arrays. See
 [configuration editing](../configuration.md#inspecting-and-editing-settings) for
 validation, comment preservation, and secure publication requirements.
+
+## Age store management
+
+See [Manage an age store](../age.md) for identity generation, initialization,
+entry management, checks, policy migration and explicit local trust.
+Run `sshx age --help` for the command list.
 
 ## Agent registration
 
@@ -57,7 +77,7 @@ For the first connection, follow the [key quick start](../agent/README.md).
 [Provider setup](../providers.md) contains the private-key loading commands.
 
 ```text
-sshx agent register id --backend gopass|secret-service --reference exact-reference
+sshx agent register id --backend age|gopass|secret-service --reference exact-reference
   [--collection alias] (--unrestricted-local | --destination user@host ...)
   [--port 22] [--known-hosts file] [--enable] [--confirm] [--replace] [--comment text]
 ```

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jfardello/sshx/internal/config"
 	"github.com/jfardello/sshx/internal/credential"
+	"github.com/jfardello/sshx/internal/credential/age"
 	"github.com/jfardello/sshx/internal/credential/gopass"
 	"github.com/jfardello/sshx/internal/credential/secretservice"
 	sshpty "github.com/jfardello/sshx/internal/pty"
@@ -22,6 +23,7 @@ type credentialStoreProvider = credential.Provider
 type optionOverrides = config.Overrides
 
 const (
+	credentialBackendAge           = credential.BackendAge
 	credentialBackendAuto          = credential.BackendAuto
 	credentialBackendSecretService = credential.BackendSecretService
 	credentialBackendGopass        = credential.BackendGopass
@@ -53,12 +55,10 @@ func parseCredentialBackend(value string) (credentialBackend, error) {
 func newCredentialBackendUnavailableError(backend credentialBackend, err error) error {
 	return credential.NewBackendUnavailableError(backend, err)
 }
-func selectCredentialStore(backend credentialBackend, goos string, gopassStore credentialStore, provider credentialStoreProvider, contexts ...context.Context) (selectedCredentialStore, error) {
-	ctx := context.Background()
-	if len(contexts) > 0 {
-		ctx = contexts[0]
-	}
-	selection, err := credential.Select(backend, goos, gopassStore, provider, ctx)
+func selectCredentialStore(opts commandOptions, deps dependencies) (selectedCredentialStore, error) {
+	selection, err := credential.Select(dependencyContext(deps), opts.credentialBackend, dependencyGOOS(deps), deps.gopassStore, deps.secretServiceStore, func(ctx context.Context) (credential.Store, error) {
+		return age.Open(ctx, opts.age, deps.identityUnlock())
+	})
 	return selectedCredentialStore{backend: selection.Backend(), store: selection.Store()}, err
 }
 func matchCredentials(query string, refs []credentialRef) ([]credentialRef, error) {

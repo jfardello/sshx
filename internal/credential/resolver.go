@@ -80,6 +80,13 @@ func matchCredentialCandidates(
 }
 
 func credentialTarget(credential credentialRef, query string) (string, error) {
+	if credential.Backend == credentialBackendAge {
+		target, err := validateCredentialTarget(credential.Attributes["sshx.target"], "age target")
+		if err != nil {
+			return "", ErrReference
+		}
+		return target, nil
+	}
 	if credential.Backend == credentialBackendGopass {
 		target := credential.Target
 		if target == "" {
@@ -145,6 +152,9 @@ func validateCredentialTarget(target, source string) (string, error) {
 }
 
 func credentialIdentity(credential credentialRef) string {
+	if credential.Backend == credentialBackendAge {
+		return credential.Label
+	}
 	if credential.Backend == credentialBackendSecretService {
 		if credential.Collection != "" && credential.Label != "" {
 			return credential.Collection + "/" + credential.Label

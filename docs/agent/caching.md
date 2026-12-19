@@ -15,6 +15,9 @@ The accepted range is 0–5 minutes. No registry changes are needed.
 
 ## Supported providers
 
+Age bypasses the signer cache at every TTL. Each signature uses fresh identity
+and key material.
+
 Caching is currently available for **Secret Service** with an owner-pinned,
 independent D-Bus monitor and noninteractive readiness checks. **Direct gopass
 continues loading its key on every request**, even with a nonzero TTL: its current

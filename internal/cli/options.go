@@ -42,6 +42,17 @@ func mergeCommandOptions(file, cli optionOverrides, invocation commandOptions) (
 			result.credentialBackend = credentialBackend(*layer.CredentialBackend)
 			sources["credential-backend"] = source
 		}
+		if layer.Age != nil {
+			if layer.Age.Store != nil {
+				result.age.Store = layer.Age.Store
+			}
+			if layer.Age.IdentityFiles != nil {
+				result.age.IdentityFiles = layer.Age.IdentityFiles
+			}
+			if err := result.age.Validate(); err != nil {
+				return commandOptions{}, err
+			}
+		}
 		if layer.SecretCollection != nil {
 			result.secretCollection = *layer.SecretCollection
 			sources["secret-collection"] = source

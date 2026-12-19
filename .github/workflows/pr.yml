@@ -38,19 +38,21 @@ jobs:
 
       - name: Measure target branch coverage
         working-directory: baseline
-        run: >-
-          go test
-          -covermode=atomic
-          -coverprofile="${RUNNER_TEMP}/baseline.coverage"
-          ./...
+        run: |
+          go test -covermode=atomic -coverprofile="${RUNNER_TEMP}/baseline.coverage" ./...
+          if [[ -d agestore ]]; then
+            go test -covermode=atomic -coverpkg=./agestore/... -coverprofile="${RUNNER_TEMP}/baseline-age.coverage" ./agestore/...
+            tail -n +2 "${RUNNER_TEMP}/baseline-age.coverage" >> "${RUNNER_TEMP}/baseline.coverage"
+          fi
 
       - name: Measure proposed coverage
         working-directory: candidate
-        run: >-
-          go test
-          -covermode=atomic
-          -coverprofile="${RUNNER_TEMP}/candidate.coverage"
-          ./...
+        run: |
+          go test -covermode=atomic -coverprofile="${RUNNER_TEMP}/candidate.coverage" ./...
+          if [[ -d agestore ]]; then
+            go test -covermode=atomic -coverpkg=./agestore/... -coverprofile="${RUNNER_TEMP}/candidate-age.coverage" ./agestore/...
+            tail -n +2 "${RUNNER_TEMP}/candidate-age.coverage" >> "${RUNNER_TEMP}/candidate.coverage"
+          fi
 
       - name: Reject coverage regressions
         shell: bash
@@ -58,12 +60,14 @@ jobs:
           coverage_percent() {
             awk '
               NR > 1 {
-                total += $2
-                if ($3 > 0) {
-                  covered += $2
-                }
+                statements[$1] = $2
+                if ($3 > 0) hit[$1] = 1
               }
               END {
+                for (block in statements) {
+                  total += statements[block]
+                  if (hit[block]) covered += statements[block]
+                }
                 if (total == 0) {
                   exit 1
                 }
@@ -109,14 +113,11 @@ jobs:
         run: >-
           dbus-run-session
           --config-file testdata/dbus-session.conf
-          -- env SSHX_SECRET_SERVICE_INTEGRATION=1
-          go test -race -run '^TestSecretService(Integration|CacheIntegration|AgentCacheIntegration)$' -count=1 ./...
+          -- python3 scripts/check-age.py secret-service
 
       - name: Run OpenSSH agent interoperability tests
         working-directory: candidate
-        run: >-
-          env SSHX_AGENT_OPENSSH_INTEGRATION=1
-          go test -race -run '^(TestAgentOpenSSHIntegration|TestAgentDestinationOpenSSHIntegration|TestAgentSSHAddIntegration)$' -count=1 ./...
+        run: python3 scripts/check-age.py openssh
 
       - name: Run pinned OpenSSH forwarding tests
         working-directory: candidate
@@ -124,7 +125,7 @@ jobs:
           openssh_dir=$(sh testdata/build-forwarding-openssh.sh)
           trap 'rm -rf "$openssh_dir"' EXIT
           SSHX_AGENT_FORWARDING_OPENSSH_DIR="$openssh_dir" \
-            go test -race -run '^TestAgentForwarding' -count=1 ./internal/agent
+            python3 scripts/check-age.py forwarding
 
       - name: Run race tests
         working-directory: candidate
@@ -139,6 +140,10 @@ jobs:
       - name: Run go vet
         working-directory: candidate
         run: go vet ./...
+
+      - name: Verify the age store public API from a separate module
+        working-directory: candidate
+        run: python3 scripts/check-age.py library
 
       - name: Cross-build release targets without CGO
         working-directory: candidate

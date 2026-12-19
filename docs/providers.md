@@ -1,9 +1,11 @@
 # Credential providers
 
-This guide stores credentials with provider tools. After provisioning, continue
+Run [`sshx init`](getting-started.md#choose-a-credential-backend) to choose a
+backend. For the built-in encrypted vault see [age store management](age.md).
+The external providers below use their own tools to store credentials. After provisioning, continue
 with the [password connection guide](password-authentication.md#first-password-connection)
 or [key registration and connection](agent/README.md#register-an-existing-key).
-sshx reads provider entries; it does not create or update their secret values.
+sshx reads existing entries from these external providers.
 
 | Provider | Passwords | Private keys |
 | --- | --- | --- |
@@ -22,6 +24,7 @@ own `org.freedesktop.secrets` in a session. Additional setup for
 | --- | --- |
 | `auto` on Linux | Secret Service; direct gopass only if the session bus or provider is unavailable |
 | `auto` on other supported Unix platforms | Direct gopass |
+| `age` | The [configured age store](configuration.md#existing-age-store) |
 | `secret-service` | Explicit Secret Service access |
 | `gopass` | Explicit direct gopass access |
 

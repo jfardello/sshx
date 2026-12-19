@@ -9,8 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
+	"unicode/utf8"
 
 	"github.com/jfardello/sshx/internal/helperexec"
+	"github.com/jfardello/sshx/internal/promptprotocol"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -25,6 +28,7 @@ var (
 )
 
 type agentPromptRequest struct {
+	IdentityIndex  int                    `json:"identity_index,omitempty"`
 	Version        int                    `json:"version"`
 	RequestID      string                 `json:"request_id"`
 	Operation      string                 `json:"operation"`
@@ -116,9 +120,12 @@ func decodeAgentPrompt(data []byte, request agentPromptRequest) ([]byte, error) 
 		if check.Decode(&value) != nil {
 			return nil, errAgentPromptDenied
 		}
-		null := bytes.Equal(value, []byte("null"))
+		invalid := bytes.Equal(value, []byte("null"))
+		if request.Version == 3 && name == "passphrase" && !bytes.HasPrefix(value, []byte{'"'}) {
+			invalid = true
+		}
 		clearBytes(value)
-		if null {
+		if invalid {
 			return nil, errAgentPromptDenied
 		}
 	}
@@ -130,7 +137,14 @@ func decodeAgentPrompt(data []byte, request agentPromptRequest) ([]byte, error) 
 	}
 	var response agentPromptResponse
 	defer func() { clearBytes(response.Passphrase) }()
-	if json.Unmarshal(data, &response) != nil || response.Version != 1 || response.RequestID != request.RequestID || !response.Approved {
+	if json.Unmarshal(data, &response) != nil || response.Version != request.Version || response.RequestID != request.RequestID || !response.Approved {
+		return nil, errAgentPromptDenied
+	}
+	if request.Operation == promptprotocol.AgeUnlock {
+		if request.Version != 3 || request.IdentityIndex < 1 || request.IdentityIndex > promptprotocol.MaxIdentityIndex || !utf8.Valid(response.Passphrase) {
+			return nil, errAgentPromptDenied
+		}
+	} else if request.Version != 1 {
 		return nil, errAgentPromptDenied
 	}
 	switch request.Operation {
@@ -139,7 +153,7 @@ func decodeAgentPrompt(data []byte, request agentPromptRequest) ([]byte, error) 
 			return nil, errAgentPromptDenied
 		}
 		return nil, nil
-	case "passphrase":
+	case "passphrase", promptprotocol.AgeUnlock:
 		if len(response.Passphrase) == 0 || len(response.Passphrase) > maxAgentPassphraseBytes {
 			return nil, errAgentPromptDenied
 		}
@@ -177,7 +191,12 @@ func askAgentPrompt(ctx context.Context, prompt *agentPrompter, request agentPro
 		return nil, errAgentPromptUnavailable
 	}
 	// Separate response namespaces prevent treating passphrase entry as consent.
-	id := sha256.Sum256([]byte(request.RequestID + ":" + operation))
+	namespace := request.RequestID + ":" + operation
+	if operation == promptprotocol.AgeUnlock {
+		request.Version = 3
+		namespace += ":" + strconv.Itoa(request.IdentityIndex)
+	}
+	id := sha256.Sum256([]byte(namespace))
 	request.RequestID = hex.EncodeToString(id[:])
 	request.Operation = operation
 	return prompt.ask(ctx, request)

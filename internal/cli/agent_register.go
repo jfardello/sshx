@@ -11,8 +11,10 @@ import (
 	"syscall"
 	"unicode"
 
+	"github.com/jfardello/sshx/agestore"
 	"github.com/jfardello/sshx/internal/agent"
 	"github.com/jfardello/sshx/internal/credential"
+	"github.com/jfardello/sshx/internal/credential/age"
 	"github.com/jfardello/sshx/internal/fileupdate"
 	"github.com/jfardello/sshx/internal/keystore"
 	"github.com/spf13/cobra"
@@ -27,11 +29,11 @@ func newAgentRegisterCommand(deps dependencies) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "register id --backend backend --reference reference [policy options]",
 		Short: "Register a validated provider key and explicit signing policy",
-		Long:  "Register an existing private key from an exact provider reference. Choose --unrestricted-local or repeated --destination user@host. Destination pins come only from the specified known-hosts file. No keys are fetched or installed remotely. Encrypted OpenSSH keys require a controlling terminal; unlock the provider separately.",
+		Long:  "Register an existing private key from an exact provider reference. Choose --unrestricted-local or repeated --destination user@host. Destination pins come only from the specified known-hosts file. No keys are fetched or installed remotely. Encrypted age identities and OpenSSH keys prompt separately on the controlling terminal. Unlock other providers before registration.",
 		Args:  cobra.ExactArgs(1),
 	}
-	cmd.Flags().StringVar(&backend, "backend", "", "explicit key backend: gopass or secret-service")
-	cmd.Flags().StringVar(&reference, "reference", "", "exact gopass path or stable Secret Service sshx.id")
+	cmd.Flags().StringVar(&backend, "backend", "", "explicit key backend: age, gopass or secret-service")
+	cmd.Flags().StringVar(&reference, "reference", "", "exact age or gopass path or stable Secret Service sshx.id")
 	cmd.Flags().StringVar(&collection, "collection", "", "Secret Service collection alias (required for secret-service)")
 	cmd.Flags().StringVar(&comment, "comment", "", "public display label (maximum 128 bytes)")
 	cmd.Flags().BoolVar(&unrestricted, "unrestricted-local", false, "explicitly allow local signing without destination restrictions")
@@ -52,6 +54,10 @@ func newAgentRegisterCommand(deps dependencies) *cobra.Command {
 			return errors.New("registration requires a valid ID, explicit backend/reference, and bounded public comment")
 		}
 		switch record.Backend {
+		case credential.BackendAge:
+			if agestore.ValidatePath(reference) != nil || cmd.Flags().Changed("collection") {
+				return errors.New("age registration requires an exact logical path and no collection")
+			}
 		case credential.BackendGopass:
 			if !credential.ValidGopassReference(reference) || cmd.Flags().Changed("collection") {
 				return errors.New("gopass registration requires an exact relative reference and no collection")
@@ -61,7 +67,7 @@ func newAgentRegisterCommand(deps dependencies) *cobra.Command {
 				return errors.New("Secret Service registration requires a stable ID and explicit collection alias")
 			}
 		default:
-			return errors.New("registration backend must be explicitly gopass or secret-service; auto is not supported")
+			return errors.New("registration backend must be explicitly age, gopass or secret-service; auto is not supported")
 		}
 		if unrestricted == (len(destinations) != 0) {
 			return errors.New("choose either --unrestricted-local or one or more --destination values")
@@ -94,11 +100,16 @@ func newAgentRegisterCommand(deps dependencies) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		open := deps.openKeyStore
-		if open == nil {
-			open = keystore.Open
+		var data []byte
+		if record.Backend == credential.BackendAge {
+			data, err = registrationAgeKey(ctx, deps, &record)
+		} else {
+			open := deps.openKeyStore
+			if open == nil {
+				open = keystore.Open
+			}
+			data, err = registrationKeyMaterial(ctx, open, credential.Ref{Backend: record.Backend, ID: reference, Collection: collection})
 		}
-		data, err := registrationKeyMaterial(ctx, open, credential.Ref{Backend: record.Backend, ID: reference, Collection: collection})
 		defer clearBytes(data)
 		if err != nil {
 			return err
@@ -180,4 +191,28 @@ func registrationProviderError(ctx context.Context, err error) error {
 		return fmt.Errorf("credential provider is locked; unlock it separately and retry: %w", credential.ErrLocked)
 	}
 	return credential.SanitizeKeyReadError(ctx, err)
+}
+
+func registrationAgeKey(ctx context.Context, deps dependencies, record *agent.RegistryRecord) ([]byte, error) {
+	if deps.loadConfig == nil {
+		return nil, errors.New("age configuration required")
+	}
+	cfg, err := deps.loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Age == nil {
+		return nil, errors.New("set age.store and age.identity-files first")
+	}
+	store, err := age.Open(ctx, *cfg.Age, deps.identityUnlock())
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	ref, data, err := store.RegistrationKey(ctx, record.Reference)
+	if err != nil {
+		return nil, err
+	}
+	record.Reference, record.Collection = ref.ID, ref.Collection
+	return data, nil
 }

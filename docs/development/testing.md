@@ -19,6 +19,35 @@ When an OpenSSH client is installed, normal PTY tests also verify password
 authentication and binary archive upload/download against a disposable local
 SSH endpoint, including decompression and checksum validation.
 
+## Age store
+
+Run the independent Go example and the acceptance checks from the repository
+root on Linux or macOS with Git, Python 3 and a race-enabled Go toolchain.
+
+```sh
+(cd tests/agestore-consumer && GOWORK=off go run -mod=readonly .)
+python3 scripts/check-age.py library
+```
+
+The example imports only the public [agestore package](https://github.com/jfardello/sshx/tree/main/agestore)
+and the standard library. The local module replacement tests the working tree.
+The checker inspects transitive test dependencies, runs the library including
+fuzz seeds, then tests and vets the consumer. Missing required tests and
+skipped subtests fail the selected suite.
+
+| Check | Evidence |
+| --- | --- |
+| Public lifecycle | Initialize, pin, add, list, read, replace, migrate and delete without sshx configuration |
+| Shared access | Two production readers, a development reader and an administrator. Check hidden references and scan Git-visible paths and contents including previous generations |
+| Integrity | Reject malformed versions, paths, swapped objects, invalid bindings and untrusted policies |
+| Transactions | Concurrent writers, interrupted publication, changes during unlock and stale snapshots |
+| History | Re-encryption excludes removed recipients from new objects. Old objects and same-policy rollback remain readable |
+| OpenSSH | Separate identity and SSH passphrases, password login, agent signing and refusal for the wrong destination user |
+
+Also run the [OpenSSH](#openssh-interoperability) and [provider](#credential-providers)
+checks below. A library-only run leaves those integrations unverified.
+See [shared-store recovery](../age.md#share-and-recover-a-store) for operational limits.
+
 ## Native Linux and macOS container smoke environment
 
 The repository's [smoke environment](https://github.com/jfardello/sshx/tree/main/tests/smoke)
@@ -125,7 +154,7 @@ review of those assumptions and repeat desktop checks.
 ## OpenSSH interoperability
 
 ```sh
-SSHX_AGENT_OPENSSH_INTEGRATION=1 go test -race ./...
+python3 scripts/check-age.py openssh
 ```
 
 The installed OpenSSH client authenticates against disposable Go SSH endpoints
@@ -141,7 +170,7 @@ make, curl, tar, sha256sum, and OpenSSL/zlib development headers:
 ```sh
 openssh_dir=$(sh testdata/build-forwarding-openssh.sh)
 SSHX_AGENT_FORWARDING_OPENSSH_DIR="$openssh_dir" \
-  go test -race -run '^TestAgentForwarding' -count=1 ./internal/agent
+  python3 scripts/check-age.py forwarding
 rm -rf "$openssh_dir"
 ```
 
@@ -155,10 +184,8 @@ depths, missing-edge and non-hostbound denial, and remote control rejection.
 
 ```sh
 dbus-run-session --config-file testdata/dbus-session.conf -- \
-  env SSHX_SECRET_SERVICE_INTEGRATION=1 \
-  go test -race -run '^TestSecretService(Integration|CacheIntegration|AgentCacheIntegration)$' -count=1 ./...
-SSHX_GOPASS_KEY_INTEGRATION=1 \
-  go test -race -run '^TestGopassKeyIntegration$' -count=1 ./...
+  python3 scripts/check-age.py secret-service
+python3 scripts/check-age.py gopass
 ```
 
 The D-Bus fixture prevents desktop-provider activation and tests owner changes,
@@ -189,7 +216,9 @@ Fuzz targets run one at a time in their package:
 go test ./internal/agent -run '^$' -fuzz '^FuzzAgentBinding$' -fuzztime=30s
 go test ./internal/agent -run '^$' -fuzz '^FuzzAgentAddWire$' -fuzztime=30s
 go test ./internal/agent -run '^$' -fuzz '^FuzzAgentDestinationConstraint$' -fuzztime=30s
+go test ./agestore -run '^$' -fuzz '^FuzzSnapshotManifest$' -fuzztime=30s
 govulncheck ./...
+(cd tests/agestore-consumer && GOWORK=off govulncheck ./...)
 ```
 
 Reports should distinguish automated fixtures from manually checked provider,

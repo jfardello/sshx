@@ -4,15 +4,16 @@
 
 > SSH keys and passwords from encrypted storage
 
-sshx connects OpenSSH to credentials stored in gopass or desktop Secret Service
-providers, including GNOME Keyring, KeePassXC and KWallet. Existing SSH, SCP and
+sshx connects OpenSSH to credentials in a built-in age vault, gopass or a desktop
+Secret Service provider such as GNOME Keyring, KeePassXC or KWallet. Existing SSH, SCP and
 Git clients can use the native agent for keys; the password wrapper handles
 password-based SSH and SCP. Credential storage stays with the chosen provider.
 
 ## Getting started
 
-Start with [installation and requirements](getting-started.md), then choose an
-authentication method:
+After [installation](getting-started.md#installation), run
+[`sshx init`](getting-started.md#choose-a-credential-backend) to choose a provider.
+Then select an authentication method.
 
 | Method | First connection |
 | --- | --- |

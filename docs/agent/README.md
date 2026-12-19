@@ -8,7 +8,7 @@ This guide stores an existing key in a provider, registers it for
 
 The examples use an existing `~/.ssh/id_ed25519` private key and its matching
 `~/.ssh/id_ed25519.pub`. Other supported key formats are listed in the
-[registration reference](registration.md#validation-and-lifetime).
+[SSH key compatibility matrix](registration.md#ssh-key-compatibility).
 
 The server must already authorize the public key in the remote account's
 `~/.ssh/authorized_keys`. The server's host key must also have been verified

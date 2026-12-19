@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/jfardello/sshx/agestore"
+	"github.com/jfardello/sshx/internal/credential"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -60,6 +62,10 @@ func parseAgentRegistry(data []byte) (*agentRegistry, error) {
 			return nil, errAgentRegistry
 		}
 		switch record.Backend {
+		case credential.BackendAge:
+			if !agestore.ID(record.Reference).Valid() || !agestore.ID(record.Collection).Valid() {
+				return nil, errAgentRegistry
+			}
 		case credentialBackendGopass:
 			if !validAgentGopassPath(record.Reference) || record.Collection != "" {
 				return nil, errAgentRegistry
