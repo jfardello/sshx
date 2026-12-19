@@ -45,11 +45,16 @@ func Open(ctx context.Context, cfg config.AgeOverrides, unlock agestore.UnlockFu
 	if err != nil {
 		return nil, sanitize(err)
 	}
+	return &Store{repo: repo, snapshot: snapshot, access: Access(cfg, unlock)}, nil
+}
+
+// Access maps ordered sources for both provider and management operations.
+func Access(cfg config.AgeOverrides, unlock agestore.UnlockFunc) agestore.Access {
 	access := agestore.Access{Unlock: unlock}
 	for _, path := range cfg.IdentityFiles {
 		access.Identities = append(access.Identities, agestore.IdentitySource{Path: path})
 	}
-	return &Store{repo: repo, snapshot: snapshot, access: access}, nil
+	return access
 }
 
 func (s *Store) Close() error { return nil }

@@ -52,6 +52,12 @@ as a separate argument. Lists print as JSON arrays. See
 [configuration editing](../configuration.md#inspecting-and-editing-settings) for
 validation, comment preservation, and secure publication requirements.
 
+## Age store management
+
+See [Manage an age store](../age.md) for identity generation, initialization,
+entry management, checks, policy migration and explicit local trust.
+Run `sshx age --help` for the command list.
+
 ## Agent registration
 
 For the first connection, follow the [key quick start](../agent/README.md).

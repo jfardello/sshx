@@ -153,10 +153,10 @@ The config file stores `age.identity-files` as a YAML sequence. Get and list
 display it as a JSON array. Use `sshx config unset age.identity-files` to remove it.
 
 The private policy trust directory is `$XDG_STATE_HOME/sshx/age/trust`, defaulting
-to `~/.local/state/sshx/age/trust`. It must already exist with mode `0700` outside
-the store. Opening the store never accepts a policy. The current CLI has no
-identity unlock prompt, so password discovery requires an identity usable
-without prompting.
+to `~/.local/state/sshx/age/trust`. [`sshx age trust`](age.md)
+creates this directory with mode `0700` outside the store. Management commands
+can prompt to unlock an identity. Password discovery and connections currently
+require an identity usable without prompting.
 
 ## SSH selection defaults
 

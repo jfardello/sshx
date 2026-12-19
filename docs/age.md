@@ -1,0 +1,88 @@
+# Manage an age store
+
+Use `sshx age` to manage one encrypted store on Linux or macOS. The commands
+use [age.store and age.identity-files](configuration.md#existing-age-store).
+An explicit `--store` overrides the path for one command. No store is discovered
+from the working directory.
+
+## Create a store
+
+Choose a new store directory and a separate identity file. Their parents must
+exist. Use clean absolute paths without symlinks. The example creates an
+administrator identity, prints its public recipient into a shell variable and
+builds a policy granting that administrator access to every entry.
+
+```sh
+sshx config set age.store "$HOME/vault"
+sshx config set age.identity-files "$HOME/vault-identity.age"
+recipient=$(sshx age identity generate --output "$HOME/vault-identity.age")
+cat > "$HOME/vault-policy.yaml" <<YAML
+version: 1
+admins: ["$recipient"]
+rules:
+  - id: default
+    path: '^'
+    recipients: []
+YAML
+sshx age init --policy "$HOME/vault-policy.yaml"
+sshx age trust
+```
+
+Generation prompts twice for a passphrase and refuses to overwrite an existing
+file. Keep a secure backup of the identity. For unattended operation,
+`--unencrypted` creates a private identity usable by anyone who can read it.
+
+Review the store ID, administrators and ordered rules before typing `yes`.
+For an existing store, configure your paths and start with `sshx age trust`.
+Verify the public policy with its owner. Local acceptance records a digest
+and does not authenticate the author.
+
+## Manage entries
+
+```sh
+sshx age add secret production/alice --target alice@server.example
+sshx age add key production/alice-key --file "$HOME/.ssh/id_ed25519"
+sshx age list
+sshx age check
+sshx age remove production/alice
+```
+
+Passwords are read without echo. SSH keys pass the same validation as agent
+registration. An encrypted SSH key has its own passphrase prompt and retains
+its original encryption. Adding a key does not register it with the agent.
+
+Use exact relative logical paths. Add `--replace` to update an existing path.
+Removal requires confirmation or `--yes`. Older ciphertext may remain in the
+store or Git history.
+
+`list` decrypts accessible catalogs only. `check` also verifies payloads and
+reports inaccessible groups and unreferenced objects. A partial check exits
+with an error. Use an administrator identity for a complete check. The checks
+cannot independently prove every recipient of an age ciphertext.
+
+## Change access
+
+The first matching path expression selects the recipients for an entry.
+All administrators are included. Put narrower rules before a catch-all.
+After editing the policy file, use a current administrator identity to migrate
+the store and review the result.
+
+```sh
+sshx age policy apply --file "$HOME/vault-policy.yaml"
+sshx age trust --show
+sshx age trust
+```
+
+A changed policy blocks ordinary access until each user accepts it locally.
+Removing a recipient cannot revoke earlier copies. Rotate affected passwords
+and replace or revoke SSH keys as needed.
+
+## Automation
+
+Use `--non-interactive` to forbid prompts. For automated policy acceptance,
+pass a previously verified digest to `sshx age trust --accept DIGEST`.
+Both add commands accept `--stdin` from a file or pipe. This disables prompts,
+so the age identity and any imported SSH key must be usable without unlocking.
+Use `--file` for interactive encrypted SSH key import. The payload limit is
+64 KiB. Password input accepts one trailing LF or CRLF and rejects embedded
+line breaks and NUL bytes.

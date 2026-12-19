@@ -32,6 +32,7 @@ type commandOptions struct {
 }
 
 type dependencies struct {
+	agePrompt              func(context.Context, string, int) ([]byte, error)
 	ctx                    context.Context
 	gopassStore            credentialStore
 	secretServiceStore     credentialStoreProvider
@@ -68,7 +69,7 @@ func newRootCommandWithDependencies(deps dependencies) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sshx [target|credential] [--ui none|shell|desktop] [sshx options] [remote_command]",
 		Short: "Run SSH or SCP with a stored password",
-		Long: `sshx retrieves a credential from Secret Service or gopass and runs OpenSSH in a new PTY.
+		Long: `sshx retrieves a credential from Secret Service, gopass or age and runs OpenSSH in a new PTY.
 
 Fully interactive sessions use the PTY for stdin, stdout, and stderr.
 Redirected sessions preserve separate stdout and stderr, and file or pipe stdin
@@ -98,7 +99,7 @@ Explicit command-line options override file defaults.`,
 	// Parsing is manual so options not owned by sshx pass through to
 	// OpenSSH unchanged.
 	addPassthroughFlag(cmd, "SSH")
-	cmd.AddCommand(newSSHCommand(deps), newSCPCommand(deps), newCredentialsCommand(deps), newAgentCommand(deps), newConfigCommand(deps))
+	cmd.AddCommand(newAgeCommand(deps), newSSHCommand(deps), newSCPCommand(deps), newCredentialsCommand(deps), newAgentCommand(deps), newConfigCommand(deps))
 	return cmd
 }
 

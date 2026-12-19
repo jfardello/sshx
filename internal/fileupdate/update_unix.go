@@ -206,6 +206,28 @@ func openError(err error) error {
 
 // The root owner is the filesystem trust anchor (as in agent traversal).
 func openParent(path string, create bool, syncAncestor func(int) error) (int, []unix.Stat_t, error) {
+	return openDirectory(filepath.Dir(path), create, syncAncestor)
+}
+
+// EnsurePrivateDirectory creates missing components without following links.
+// Existing permissions are checked, never changed.
+func EnsurePrivateDirectory(dir string) error {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
+		return ErrInvalid
+	}
+	fd, chain, err := openDirectory(dir, true, unix.Fsync)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	st := chain[len(chain)-1]
+	if st.Uid != uint32(os.Geteuid()) || st.Mode&0777 != 0700 {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func openDirectory(dir string, create bool, syncAncestor func(int) error) (int, []unix.Stat_t, error) {
 	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return -1, nil, ErrIO
@@ -215,7 +237,6 @@ func openParent(path string, create bool, syncAncestor func(int) error) (int, []
 	if unix.Fstat(fd, &root) != nil {
 		return fail(ErrIO)
 	}
-	dir := filepath.Dir(path)
 	parts := []string{}
 	if dir != "/" {
 		parts = strings.Split(strings.TrimPrefix(dir, "/"), "/")
